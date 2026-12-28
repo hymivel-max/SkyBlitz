@@ -544,7 +544,7 @@ def _match_single(text: str) -> dict[str, Any] | None:
     if cursor_act is not None:
         return cursor_act
 
-    # 3. Media / system keys
+    # 4. Media / system keys
     media = MEDIA_ACTIONS.get(low)
     if media is not None:
         action, vk, summary = media

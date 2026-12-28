@@ -4358,7 +4358,7 @@ class Brain:
                     return v
                 allowed.add(commit)
                 self._commits_allowed = allowed
-                reason = f"{TASK_COMMIT_ASK}{commit}. Allow Freefall to do it?"
+                reason = f"{TASK_COMMIT_ASK}{commit}. Allow SkyBlitz to do it?"
                 self.print(f"  {cmd.raw}: no element table, asking about the task: {reason}")
                 return Verdict("confirm", reason, v.risk, v.decision_ms, v.backend)
             in_app = any(isinstance(a, str) and (CHAT_APPS.search(a) or is_browser(a)) for a in apps)

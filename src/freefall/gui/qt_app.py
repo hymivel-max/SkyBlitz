@@ -2431,6 +2431,7 @@ class QtFreefallApp(QMainWindow):
             self._bg_layout.addWidget(row)
         self._bg_layout.addStretch(1)
 
+
     def _toggle_overlay(self) -> None:
         self.settings.overlay_enabled = not self.settings.overlay_enabled
         save_settings(self.settings)
@@ -3226,7 +3227,6 @@ class QtFreefallApp(QMainWindow):
                 self._non_display_unsub = None
         except Exception:
             pass
-        try:
             self._task_pool.shutdown(wait=False, cancel_futures=True)
         except Exception:
             pass
