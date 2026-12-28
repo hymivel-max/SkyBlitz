@@ -139,9 +139,10 @@ def reap_target_processes(
     is_protected_name_fn: Callable[[str], bool],
     windows_provider: Callable[[], list],
     force: bool = False,
+    silent: bool = False,
     grace_s: float = 0.65,
 ) -> ReapResult:
-    """Gracefully close windows then reap surviving target processes reliably."""
+    """Close windows or silently terminate target PIDs without stealing focus."""
     table = fast_process_table()
     exe_by_pid = {pid: exe for pid, _ppid, exe in table}
     prot_pids = set(protected_pids_fn()) | ancestor_pids(table)
@@ -179,27 +180,29 @@ def reap_target_processes(
         return ReapResult(found=found, stopped=0, remaining=found, protected=False, pids=tuple(sorted(all_targets)))
     kernel32, user32 = libs
 
-    # Step 1: Close windows gracefully (visible & hidden) without stealing focus
+    # Step 1: Close windows gracefully (visible & hidden) unless silent PID-only mode
     wm_posted_pids: set[int] = set()
-    for w in windows_provider():
-        if w.pid in all_targets:
-            if user32.PostMessageW(w.hwnd, WM_CLOSE, 0, 0):
-                wm_posted_pids.add(w.pid)
+    if not silent:
+        for w in windows_provider():
+            if w.pid in all_targets:
+                if user32.PostMessageW(w.hwnd, WM_CLOSE, 0, 0):
+                    wm_posted_pids.add(w.pid)
 
-    # Step 2: Poll for graceful exit up to grace_s
+    # Step 2: Poll for graceful exit up to grace_s (skipped in silent PID-only mode)
     is_browser = any(exe_by_pid.get(p, "") in BROWSER_MULTI_PROC_EXES for p in all_targets)
-    wait_budget = 0.05 if force else (0.55 if wm_posted_pids else 0.05)
-    deadline = time.monotonic() + min(grace_s, wait_budget)
     alive: set[int] = set(all_targets)
-    while time.monotonic() < deadline:
-        live_now = {pid for pid, _pp, _ex in fast_process_table()}
-        alive = all_targets & live_now
-        if not alive:
-            break
-        time.sleep(0.03)
+    if not silent:
+        wait_budget = 0.05 if force else (0.55 if wm_posted_pids else 0.05)
+        deadline = time.monotonic() + min(grace_s, wait_budget)
+        while time.monotonic() < deadline:
+            live_now = {pid for pid, _pp, _ex in fast_process_table()}
+            alive = all_targets & live_now
+            if not alive:
+                break
+            time.sleep(0.03)
 
-    # Step 3: Terminate remaining target PIDs if force, headless (no windows), or multi-process browser helpers
-    if alive and (force or is_browser or not wm_posted_pids):
+    # Step 3: Terminate target PIDs directly in silent mode, or survivors when force/headless/browser
+    if alive and (silent or force or is_browser or not wm_posted_pids):
         for pid in list(alive):
             if pid in prot_pids:
                 continue

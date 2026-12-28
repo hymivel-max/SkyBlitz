@@ -234,10 +234,33 @@ QPushButton#MicBtn[active="true"] {{
     color: {Palette.SKY};
     border: 1px solid {Palette.SKY};
 }}
-QFrame#ModeSegGroup {{
+QFrame#ControlDeck {{
     background-color: {Palette.SURFACE};
     border: 1px solid {Palette.BORDER};
-    border-radius: 11px;
+    border-radius: 13px;
+}}
+QFrame#ModeSegGroup {{
+    background-color: {Palette.SURFACE_INPUT};
+    border: 1px solid {Palette.BORDER};
+    border-radius: 10px;
+}}
+QPushButton#SilentEndBtn {{
+    background-color: {Palette.CUTAWAY_SOFT};
+    color: {Palette.CUTAWAY};
+    border: 1px solid {Palette.CUTAWAY};
+    border-radius: 8px;
+    padding: 4px 10px;
+    font-size: 11px;
+    font-weight: 700;
+}}
+QPushButton#SilentEndBtn:hover {{
+    background-color: {Palette.CUTAWAY};
+    color: #FFFFFF;
+}}
+QFrame#BgStatsBanner {{
+    background-color: {Palette.SURFACE_ELEV};
+    border: 1px solid {Palette.BORDER};
+    border-radius: 10px;
 }}
 QPushButton[modeSeg="true"] {{
     background-color: transparent;
@@ -1138,6 +1161,7 @@ class QtFreefallApp(QMainWindow):
             on_stop=self._stop_task,
             on_confirm=self._respond_confirm,
             exclude_from_capture=self.settings.exclude_from_capture,
+            on_start=self._toggle_mic,
         )
 
     # ----------------------------------------------------------- UI Construction
@@ -1268,9 +1292,18 @@ class QtFreefallApp(QMainWindow):
         pc_lay.addLayout(action_row)
         outer.addWidget(prompt_card)
 
-        # 4. Mode Strip
-        mode_row = QHBoxLayout()
-        mode_row.setSpacing(8)
+        # 4. Rearranged Control Deck (clean 2-row layout: Modes on top, Quick Toggles below)
+        deck = QFrame()
+        deck.setObjectName("ControlDeck")
+        deck_lay = QVBoxLayout(deck)
+        deck_lay.setContentsMargins(10, 8, 10, 8)
+        deck_lay.setSpacing(7)
+
+        mode_top = QHBoxLayout()
+        mode_top.setSpacing(8)
+        mode_caption = QLabel("MODE")
+        mode_caption.setStyleSheet(f"color: {Palette.INK3}; font-size: 10px; font-weight: 700; letter-spacing: 1px;")
+        mode_top.addWidget(mode_caption)
 
         seg_group = QFrame()
         seg_group.setObjectName("ModeSegGroup")
@@ -1288,8 +1321,22 @@ class QtFreefallApp(QMainWindow):
             seg_lay.addWidget(btn)
             self._mode_buttons[mode_key] = btn
 
-        mode_row.addWidget(seg_group)
-        mode_row.addStretch(1)
+        mode_top.addWidget(seg_group)
+        mode_top.addStretch(1)
+
+        silent_badge = QLabel("🤫 Silent End Task Ready")
+        silent_badge.setStyleSheet(
+            f"background: {Palette.SURFACE_ELEV}; color: {Palette.INK2}; "
+            f"border: 1px solid {Palette.BORDER}; border-radius: 8px; padding: 3px 9px; font-size: 10px; font-weight: 600;"
+        )
+        mode_top.addWidget(silent_badge)
+        deck_lay.addLayout(mode_top)
+
+        mode_row = QHBoxLayout()
+        mode_row.setSpacing(7)
+        toggles_caption = QLabel("QUICK")
+        toggles_caption.setStyleSheet(f"color: {Palette.INK3}; font-size: 10px; font-weight: 700; letter-spacing: 1px;")
+        mode_row.addWidget(toggles_caption)
 
         self._turbo_btn = QPushButton("⚡ Turbo: OFF")
         self._turbo_btn.setObjectName("TurboBtn")
@@ -1325,8 +1372,10 @@ class QtFreefallApp(QMainWindow):
         self._non_display_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self._non_display_btn.clicked.connect(self._toggle_non_display)
         mode_row.addWidget(self._non_display_btn)
+        mode_row.addStretch(1)
 
-        outer.addLayout(mode_row)
+        deck_lay.addLayout(mode_row)
+        outer.addWidget(deck)
         self._refresh_mode_bar()
 
         # 5. Inline Animated Confirmation Card (collapsed until confirm/drive arrives)
@@ -1535,11 +1584,15 @@ class QtFreefallApp(QMainWindow):
         tab = QWidget()
         lay = QVBoxLayout(tab)
         lay.setContentsMargins(14, 12, 14, 12)
-        lay.setSpacing(8)
+        lay.setSpacing(9)
 
-        hdr = QHBoxLayout()
+        # Stats Banner Card
+        stats_card = QFrame()
+        stats_card.setObjectName("BgStatsBanner")
+        hdr = QHBoxLayout(stats_card)
+        hdr.setContentsMargins(12, 8, 12, 8)
         hdr.setSpacing(8)
-        self._bg_summary_lbl = QLabel("Headless Non-Display Manager · Self-Protection 🔒 Active")
+        self._bg_summary_lbl = QLabel("BG Manager · Silent End Task Ready · Self-Protection 🔒 Active")
         self._bg_summary_lbl.setStyleSheet(f"color: {Palette.SKY}; font-size: 12px; font-weight: 700;")
         hdr.addWidget(self._bg_summary_lbl, 1)
 
@@ -1554,12 +1607,12 @@ class QtFreefallApp(QMainWindow):
         self._bg_taskmgr_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self._bg_taskmgr_btn.clicked.connect(lambda: self._run_bg_action("launch", "task manager", False))
         hdr.addWidget(self._bg_taskmgr_btn)
-        lay.addLayout(hdr)
+        lay.addWidget(stats_card)
 
         bar = QHBoxLayout()
         bar.setSpacing(6)
         self._bg_app_input = QLineEdit()
-        self._bg_app_input.setPlaceholderText("App name (notepad, calc, chrome, vscode, taskmgr) or filter…")
+        self._bg_app_input.setPlaceholderText("App name, exe, or PID (e.g. utorrent, chrome, notepad, 1234)…")
         self._bg_app_input.textChanged.connect(lambda _t: self._render_bg_snapshot(self._bg_snapshot))
         bar.addWidget(self._bg_app_input, 1)
 
@@ -1569,10 +1622,11 @@ class QtFreefallApp(QMainWindow):
         self._bg_launch_btn.clicked.connect(self._bg_launch_from_input)
         bar.addWidget(self._bg_launch_btn)
 
-        self._bg_stop_btn = QPushButton("⏹ Stop App")
-        self._bg_stop_btn.setProperty("cursorPadBtn", True)
+        self._bg_stop_btn = QPushButton("🤫 Silent End Task")
+        self._bg_stop_btn.setObjectName("SilentEndBtn")
+        self._bg_stop_btn.setToolTip("Terminate matching PID(s) directly in background without closing or focusing any window")
         self._bg_stop_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._bg_stop_btn.clicked.connect(self._bg_stop_from_input)
+        self._bg_stop_btn.clicked.connect(self._bg_silent_end_from_input)
         bar.addWidget(self._bg_stop_btn)
         lay.addLayout(bar)
 
@@ -1581,12 +1635,12 @@ class QtFreefallApp(QMainWindow):
         self._bg_container = QWidget()
         self._bg_layout = QVBoxLayout(self._bg_container)
         self._bg_layout.setContentsMargins(0, 0, 0, 0)
-        self._bg_layout.setSpacing(5)
+        self._bg_layout.setSpacing(6)
         self._bg_scroll.setWidget(self._bg_container)
         lay.addWidget(self._bg_scroll, 1)
 
         self._render_bg_snapshot(None)
-        self._tabs.addTab(tab, "🫥 Bg Manager")
+        self._tabs.addTab(tab, "🫥 BG Manager")
 
     # ----------------------------------------------------------- Tray & Window Lifecycle
 
@@ -1781,7 +1835,12 @@ class QtFreefallApp(QMainWindow):
         if detail:
             self._subtitle_lbl.setText(detail[:64])
         if hasattr(self, "_waveform"):
-            wave_state = "listening" if (self.mic_capture.running or self.settings.live_enabled) else state
+            if state in ("working", "thinking", "connecting", "error"):
+                wave_state = state
+            elif self.mic_capture.running or self.settings.live_enabled:
+                wave_state = "listening"
+            else:
+                wave_state = state
             self._waveform.set_state(wave_state)
         if self.tray_icon is not None:
             try:
@@ -2344,6 +2403,8 @@ class QtFreefallApp(QMainWindow):
         def _work() -> None:
             if op == "launch":
                 res = self.non_display.launch_background(clean, hidden=hidden)
+            elif op == "silent_end":
+                res = self.non_display.silent_end_task(clean)
             elif op == "stop":
                 res = self.non_display.stop_app(clean)
             elif op == "minimize":
@@ -2365,13 +2426,18 @@ class QtFreefallApp(QMainWindow):
         if target:
             self._run_bg_action("stop", target, False)
 
+    def _bg_silent_end_from_input(self) -> None:
+        target = self._bg_app_input.text().strip() if hasattr(self, "_bg_app_input") else ""
+        if target:
+            self._run_bg_action("silent_end", target, False)
+
     def _render_bg_snapshot(self, snap: BackgroundSnapshot | None) -> None:
         if not hasattr(self, "_bg_layout"):
             return
         self._bg_snapshot = snap
         self._clear_layout(self._bg_layout)
         if snap is None:
-            lbl = QLabel("Click 🔄 Refresh or toggle 🫥 Non-Display: ON to inspect background apps & counts headlessly.")
+            lbl = QLabel("Click 🔄 Refresh or toggle 🫥 Non-Display: ON to inspect running PIDs & use Silent End Task.")
             lbl.setStyleSheet(f"color: {Palette.INK3}; font-size: 12px; padding: 14px 8px;")
             self._bg_layout.addWidget(lbl)
             self._bg_layout.addStretch(1)
@@ -2384,22 +2450,37 @@ class QtFreefallApp(QMainWindow):
         apps = [
             a
             for a in snap.apps
-            if not query or query in a.exe.casefold() or query in a.display_name.casefold() or any(query in t.casefold() for t in a.titles)
+            if not query
+            or query in a.exe.casefold()
+            or query in a.display_name.casefold()
+            or any(query in str(pid) for pid in a.pids)
+            or any(query in t.casefold() for t in a.titles)
         ]
 
         for grp in apps[:60]:
             row = QFrame()
             row.setObjectName("HistoryRowCard")
             rl = QHBoxLayout(row)
-            rl.setContentsMargins(10, 6, 10, 6)
+            rl.setContentsMargins(10, 7, 10, 7)
             rl.setSpacing(8)
 
+            info_col = QVBoxLayout()
+            info_col.setSpacing(1)
             name_lbl = QLabel(f"{grp.display_name} ({grp.exe})")
             name_lbl.setStyleSheet(f"color: {Palette.INK}; font-size: 12px; font-weight: 600;")
-            rl.addWidget(name_lbl, 1)
+            info_col.addWidget(name_lbl)
+
+            pid_preview = ", ".join(str(p) for p in grp.pids[:4])
+            if len(grp.pids) > 4:
+                pid_preview += f" +{len(grp.pids) - 4}"
+            pid_lbl = QLabel(f"PID{'s' if len(grp.pids) > 1 else ''}: {pid_preview}")
+            pid_lbl.setFont(QFont("Cascadia Mono", 8))
+            pid_lbl.setStyleSheet(f"color: {Palette.INK3};")
+            info_col.addWidget(pid_lbl)
+            rl.addLayout(info_col, 1)
 
             cnt_lbl = QLabel(f"×{grp.count}")
-            cnt_lbl.setFixedWidth(42)
+            cnt_lbl.setFixedWidth(40)
             cnt_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
             cnt_lbl.setFont(QFont("Cascadia Mono", 9))
             cnt_lbl.setStyleSheet(
@@ -2408,25 +2489,33 @@ class QtFreefallApp(QMainWindow):
             rl.addWidget(cnt_lbl)
 
             win_lbl = QLabel(f"{grp.visible_windows}w · {grp.memory_mb:.0f} MB")
-            win_lbl.setFixedWidth(96)
+            win_lbl.setFixedWidth(92)
             win_lbl.setFont(QFont("Cascadia Mono", 8))
             win_lbl.setStyleSheet(f"color: {Palette.INK3};")
             rl.addWidget(win_lbl)
 
             if grp.protected:
                 lock_lbl = QLabel("🔒 Protected")
-                lock_lbl.setFixedWidth(84)
+                lock_lbl.setFixedWidth(92)
                 lock_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
                 lock_lbl.setStyleSheet(
                     f"background: {Palette.LANDED_SOFT}; color: {Palette.LANDED}; border-radius: 6px; padding: 3px 6px; font-size: 10px; font-weight: 700;"
                 )
                 rl.addWidget(lock_lbl)
             else:
-                stop_btn = QPushButton("Stop")
-                stop_btn.setProperty("cursorPadBtn", True)
-                stop_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-                stop_btn.clicked.connect(lambda _chk=False, exe=grp.exe: self._run_bg_action("stop", exe))
-                rl.addWidget(stop_btn)
+                hide_btn = QPushButton("Hide")
+                hide_btn.setProperty("cursorPadBtn", True)
+                hide_btn.setToolTip(f"Hide {grp.display_name} window in background")
+                hide_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+                hide_btn.clicked.connect(lambda _chk=False, exe=grp.exe: self._run_bg_action("minimize", exe))
+                rl.addWidget(hide_btn)
+
+                silent_btn = QPushButton("Silent End")
+                silent_btn.setObjectName("SilentEndBtn")
+                silent_btn.setToolTip(f"Silently terminate {grp.display_name} (PID {pid_preview}) with zero popup dialogs")
+                silent_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+                silent_btn.clicked.connect(lambda _chk=False, exe=grp.exe: self._run_bg_action("silent_end", exe))
+                rl.addWidget(silent_btn)
 
             self._bg_layout.addWidget(row)
         self._bg_layout.addStretch(1)
@@ -2993,8 +3082,8 @@ class QtFreefallApp(QMainWindow):
             label = str(p.get("label") or "")
             detail = str(p.get("detail") or "")
             bstate = buddy_state_from_label(label)
-            if bstate == "listening" and not self.mic_capture.running:
-                bstate = "ready"
+            if bstate == "listening" and (not self.mic_capture.running or self._active_llm_task is not None):
+                bstate = "working" if self._active_llm_task is not None else "ready"
             self._set_state(bstate, detail or label)
             if label:
                 self._append_step(f"status: {label}" + (f" — {detail}" if detail else ""))

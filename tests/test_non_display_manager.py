@@ -184,3 +184,78 @@ def test_qt_app_non_display_manager_tab_and_self_guard() -> None:
         win.shutdown()
         win.close()
         app.processEvents()
+
+
+def test_parse_silent_end_task_variants():
+    cases = [
+        ("silent end task utorrent", "utorrent"),
+        ("silently close chrome", "chrome"),
+        ("close uTorrent silently", "uTorrent"),
+        ("silent end task pid 4321", "4321"),
+        ("bg end task notepad", "notepad"),
+        ("end task brave", "brave"),
+        ("close spotify without closing window", "spotify"),
+    ]
+    for phrase, expected_target in cases:
+        parsed = parse_non_display_command(phrase)
+        assert parsed is not None, f"Failed to parse: {phrase}"
+        assert parsed["op"] == "silent_end_task", f"Unexpected op for {phrase}: {parsed}"
+        assert parsed["silent"] is True
+        assert parsed["force"] is True
+        assert parsed["target"].lower() == expected_target.lower()
+
+
+def test_silent_end_task_protects_self_and_os():
+    mgr = NonDisplayManager(
+        process_provider=lambda: [(9999, 4, "explorer.exe", 50.0)],
+        window_provider=lambda: [],
+    )
+    res_self = mgr.silent_end_task("skyblitz")
+    assert res_self.protected is True
+    assert res_self.ok is False
+    assert res_self.action == "silent_end_task"
+
+    res_os = mgr.silent_end_task(9999)
+    assert res_os.protected is True
+    assert res_os.ok is False
+    assert res_os.action == "silent_end_task"
+
+
+def test_parse_maximize_and_restore_window_actions():
+    cases = [
+        ("maximize task manager", "maximize", "task manager"),
+        ("maximize the Task Manager window", "maximize", "Task Manager"),
+        ("restore notepad", "restore", "notepad"),
+        ("bg maximize taskmgr", "maximize", "taskmgr"),
+        ("minimize task manager in bg", "minimize", "task manager"),
+    ]
+    for phrase, expected_op, expected_target in cases:
+        parsed = parse_non_display_command(phrase)
+        assert parsed is not None, f"Failed to parse: {phrase}"
+        assert parsed["op"] == "window_action"
+        assert parsed["win_op"] == expected_op
+        assert parsed["target"].lower() == expected_target.lower()
+
+
+def test_skill_manager_lifecycle(tmp_path):
+    from freefall.gui.skill_loader import SkillManager
+
+    skill_file = tmp_path / "gaming.md"
+    skill_file.write_text(
+        "---\nname: Gaming Booster\ndescription: Low-latency tweaks\n---\nKeep CPU clean.\n",
+        encoding="utf-8",
+    )
+    mgr = SkillManager(skills_dir=tmp_path / "store")
+    rec = mgr.import_skill(skill_file)
+    assert rec.slug == "gaming-booster"
+    assert rec.name == "Gaming Booster"
+    assert rec.enabled is True
+    assert "Keep CPU clean." in mgr.active_instructions()
+
+    assert mgr.set_enabled(rec.slug, False) is True
+    assert mgr.active_instructions() == ""
+
+    assert mgr.set_enabled(rec.slug, True) is True
+    assert len(mgr.list_skills()) == 1
+    assert mgr.remove_skill(rec.slug) is True
+    assert mgr.list_skills() == []

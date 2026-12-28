@@ -35,8 +35,10 @@ PROCESS_VM_READ = 0x0010
 PROCESS_TERMINATE = 0x0001
 WM_CLOSE = 0x0010
 SW_HIDE = 0
+SW_MAXIMIZE = 3
 SW_MINIMIZE = 6
 SW_SHOWMINNOACTIVE = 7
+SW_RESTORE = 9
 STARTF_USESHOWWINDOW = 0x00000001
 CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
 DETACHED_PROCESS = getattr(subprocess, "DETACHED_PROCESS", 0x00000008)
@@ -772,9 +774,15 @@ class NonDisplayManager:
                 elapsed_ms=(time.perf_counter() - t0) * 1000.0,
             )
 
-    def stop_app(self, target: str | int, *, force: bool = False) -> NonDisplayResult:
-        """Accurately stop matching background/windowed app instances while protecting SkyBlitz & OS."""
+    def stop_app(self, target: str | int, *, force: bool = False, silent: bool = False) -> NonDisplayResult:
+        """Accurately stop matching background/windowed app instances while protecting SkyBlitz & OS.
+
+        When ``silent=True`` ("Silent End Task"), SkyBlitz skips ``WM_CLOSE`` completely
+        and terminates the matching PID(s) and child process tree directly in the
+        background—zero popup dialogs, zero window focus change.
+        """
         t0 = time.perf_counter()
+        action_name = "silent_end_task" if silent else "stop_app"
         if isinstance(target, int) or (isinstance(target, str) and target.strip().isdigit()):
             target_pid = int(target)
             snap = self.snapshot()
@@ -784,7 +792,7 @@ class NonDisplayManager:
                 return NonDisplayResult(
                     matched=True,
                     ok=False,
-                    action="stop_app",
+                    action=action_name,
                     summary=f"Protected: cannot stop SkyBlitz or critical OS process (PID {target_pid})",
                     detail="Self-protection active",
                     found_count=1 if matched_proc else 0,
@@ -801,7 +809,7 @@ class NonDisplayManager:
                 return NonDisplayResult(
                     matched=True,
                     ok=False,
-                    action="stop_app",
+                    action=action_name,
                     summary=f"Protected: SkyBlitz refuses to stop '{label}' (self & OS safety guard)",
                     detail="Self-protection lock active",
                     protected=True,
@@ -812,7 +820,7 @@ class NonDisplayManager:
                 return NonDisplayResult(
                     matched=True,
                     ok=False,
-                    action="stop_app",
+                    action=action_name,
                     summary=f"Protected: refused to stop '{label}'",
                     detail="Self-protection lock active",
                     protected=True,
@@ -830,7 +838,7 @@ class NonDisplayManager:
             return NonDisplayResult(
                 matched=True,
                 ok=False,
-                action="stop_app",
+                action=action_name,
                 summary=f"No running instances found for {label}",
                 found_count=0,
                 stopped_count=0,
@@ -842,7 +850,7 @@ class NonDisplayManager:
             return NonDisplayResult(
                 matched=True,
                 ok=False,
-                action="stop_app",
+                action=action_name,
                 summary="Stopping Windows processes is only supported on Windows",
                 found_count=found_count,
                 remaining_count=found_count,
@@ -866,13 +874,14 @@ class NonDisplayManager:
             protected_pids_fn=protected_pids,
             is_protected_name_fn=is_protected_name,
             windows_provider=self._window_provider,
-            force=force,
+            force=force or silent,
+            silent=silent,
         )
         if reap.protected:
             return NonDisplayResult(
                 matched=True,
                 ok=False,
-                action="stop_app",
+                action=action_name,
                 summary=f"Protected: cannot stop '{label}' (self & OS safety guard)",
                 detail=reap.detail,
                 found_count=reap.found,
@@ -883,19 +892,37 @@ class NonDisplayManager:
             )
 
         elapsed = (time.perf_counter() - t0) * 1000.0
-        self._emit("stop", {"target": label, "found": reap.found, "stopped": reap.stopped, "remaining": reap.remaining})
+        self._emit(
+            "silent_end_task" if silent else "stop",
+            {
+                "target": label,
+                "found": reap.found,
+                "stopped": reap.stopped,
+                "remaining": reap.remaining,
+                "pids": list(reap.pids),
+                "silent": silent,
+            },
+        )
+        pid_preview = ", ".join(str(p) for p in reap.pids[:6])
+        if len(reap.pids) > 6:
+            pid_preview += f", +{len(reap.pids) - 6} more"
+        verb = "Silently ended" if silent else "Stopped"
         return NonDisplayResult(
             matched=True,
             ok=reap.stopped > 0,
-            action="stop_app",
-            summary=f"Stopped {reap.stopped}/{reap.found} instance(s) of {label} (remaining: {reap.remaining})",
-            detail=reap.detail or f"target PIDs={list(reap.pids)}",
+            action=action_name,
+            summary=f"{verb} {reap.stopped}/{reap.found} instance(s) of {label} (remaining: {reap.remaining})",
+            detail=f"PIDs: {pid_preview} · {reap.detail}" if pid_preview else reap.detail,
             found_count=reap.found,
             stopped_count=reap.stopped,
             remaining_count=reap.remaining,
             pids=reap.pids,
             elapsed_ms=elapsed,
         )
+
+    def silent_end_task(self, target: str | int) -> NonDisplayResult:
+        """Silently end a task by app name, exe, or PID without touching foreground windows."""
+        return self.stop_app(target, force=True, silent=True)
 
     def window_action(self, target: str, op: str) -> NonDisplayResult:
         """Send minimize / hide / show_background / close to windows without mouse/display capture."""
@@ -942,6 +969,10 @@ class NonDisplayManager:
                 continue
             if op == "minimize":
                 acted += int(bool(user32.ShowWindowAsync(w.hwnd, SW_MINIMIZE)))
+            elif op == "maximize":
+                acted += int(bool(user32.ShowWindowAsync(w.hwnd, SW_MAXIMIZE)))
+            elif op == "restore":
+                acted += int(bool(user32.ShowWindowAsync(w.hwnd, SW_RESTORE)))
             elif op == "hide":
                 acted += int(bool(user32.ShowWindowAsync(w.hwnd, SW_HIDE)))
             elif op == "show_background":
@@ -982,16 +1013,21 @@ _BG_OPEN_RE = re.compile(
 )
 
 _BG_STOP_RE = re.compile(
-    r"^(?:(?:bg|background|headless|non[\s-]*display)\s+(?:stop|close|kill|quit|exit|end(?:\s+task)?|terminate|force\s+close)\s+(.+)"
-    r"|(?:stop|close|kill|quit|exit|end(?:\s+task)?|terminate|force\s+close)\s+(.+?)\s+(?:in\s+(?:the\s+)?(?:background|bg|non[\s-]*display))"
+    r"^(?:(?:silent(?:ly)?\s+)?(?:bg|background|headless|non[\s-]*display)\s+(?:stop|close|kill|quit|exit|end(?:\s+task)?|terminate|force\s+close)\s+(.+)"
+    r"|silent(?:ly)?\s+(?:end\s+task|end|stop|close|kill|quit|terminate|force\s+close)\s+(.+)"
+    r"|(?:stop|close|kill|quit|exit|end(?:\s+task)?|terminate|force\s+close)\s+(.+?)\s+(?:silently|in\s+(?:the\s+)?(?:background|bg|non[\s-]*display)(?:\s+silently)?|without\s+(?:opening|showing|closing)\s+(?:the\s+)?window)"
     r"|(?:end\s+task|terminate|force\s+close)\s+(.+)"
     r"|(?:stop|kill|quit|close|turn\s+off)\s+(skyblitz|freefall|self|myself|this\s+app))$",
     re.IGNORECASE,
 )
 
 _BG_WIN_OP_RE = re.compile(
-    r"^(?:(?:bg|background)\s+(minimize|hide)\s+(.+)"
-    r"|(minimize|hide)\s+(.+?)\s+(?:in\s+(?:the\s+)?(?:background|bg)))$",
+    r"^(?:(?:bg|background)\s+(minimize|maximize|restore|hide)\s+(?:the\s+)?(.+?)(?:\s+window)?"
+    r"|(minimize|maximize|restore|hide)\s+(?:the\s+)?(.+?)(?:\s+window)?(?:\s+in\s+(?:the\s+)?(?:background|bg)))$",
+    re.IGNORECASE,
+)
+_DIRECT_WIN_OP_RE = re.compile(
+    r"^(maximize|restore)\s+(?:the\s+)?(.+?)(?:\s+window)?$",
     re.IGNORECASE,
 )
 
@@ -1032,16 +1068,25 @@ def parse_non_display_command(text: str) -> dict[str, Any] | None:
 
     m = _BG_STOP_RE.match(norm)
     if m:
-        target = (m.group(1) or m.group(2) or m.group(3) or m.group(4) or "").strip().strip("\"'")
+        target = (m.group(1) or m.group(2) or m.group(3) or m.group(4) or m.group(5) or "").strip().strip("\"'")
+        # Strip optional leading "pid " so "silent end task pid 1234" works cleanly
+        if re.match(r"^pid\s+\d+$", target, re.IGNORECASE):
+            target = target.split()[-1]
         low_n = norm.lower()
-        force = any(tok in low_n for tok in ("kill", "end task", "terminate", "force close"))
+        silent = any(tok in low_n for tok in ("silent", "end task", "without opening", "without showing", "without closing"))
+        force = silent or any(tok in low_n for tok in ("kill", "terminate", "force close"))
         if target:
             return {
                 "kind": "non_display",
-                "op": "stop_app",
+                "op": "silent_end_task" if silent else "stop_app",
                 "target": target,
                 "force": force,
-                "summary": f"Stopped {target} in background",
+                "silent": silent,
+                "summary": (
+                    f"Silently ended task {target} in BG Manager"
+                    if silent
+                    else f"Stopped {target} in background"
+                ),
             }
 
     m = _BG_WIN_OP_RE.match(norm)
@@ -1055,6 +1100,19 @@ def parse_non_display_command(text: str) -> dict[str, Any] | None:
                 "win_op": op,
                 "target": target,
                 "summary": f"Background {op} {target}",
+            }
+
+    m = _DIRECT_WIN_OP_RE.match(norm)
+    if m:
+        op = m.group(1).lower()
+        target = m.group(2).strip().strip("\"'")
+        if target and target.lower() not in {"window", "this window", "it", "app"}:
+            return {
+                "kind": "non_display",
+                "op": "window_action",
+                "win_op": op,
+                "target": target,
+                "summary": f"{op.title()}d {target}",
             }
 
     return None
@@ -1072,8 +1130,14 @@ def execute_non_display_action(
         return mgr.count_app(str(action.get("target") or ""))
     if op == "launch_background":
         return mgr.launch_background(str(action.get("target") or ""), hidden=bool(action.get("hidden", False)))
+    if op == "silent_end_task":
+        return mgr.silent_end_task(str(action.get("target") or ""))
     if op == "stop_app":
-        return mgr.stop_app(str(action.get("target") or ""), force=bool(action.get("force", False)))
+        return mgr.stop_app(
+            str(action.get("target") or ""),
+            force=bool(action.get("force", False)),
+            silent=bool(action.get("silent", False)),
+        )
     if op == "window_action":
         return mgr.window_action(str(action.get("target") or ""), str(action.get("win_op") or "minimize"))
     return NonDisplayResult(matched=False, ok=False, action=op or "unknown", summary=f"Unsupported op: {op}")

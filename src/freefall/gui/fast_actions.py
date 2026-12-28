@@ -834,21 +834,24 @@ def _send_hotkey_combo(vks: tuple[int, ...]) -> tuple[bool, str]:
         return False, str(exc)
 
 
-def _close_windows_app(exes: tuple[str, ...]) -> tuple[bool, str]:
-    """Targeted background/window close via NonDisplayManager (protects SkyBlitz & OS)."""
+def _close_windows_app(exes: tuple[str, ...], *, silent: bool = True) -> tuple[bool, str]:
+    """Targeted Silent End Task via BG Manager (protects SkyBlitz & OS, zero window focus steal)."""
     if sys.platform != "win32":
         return False, "Closing apps is only supported on Windows"
     mgr = get_non_display_manager()
     total_stopped = 0
     total_found = 0
+    pids_seen: list[int] = []
     for exe in exes:
-        res = mgr.stop_app(exe, force=True)
+        res = mgr.silent_end_task(exe) if silent else mgr.stop_app(exe, force=True)
         if res.protected:
             return False, res.summary
         total_found += res.found_count
         total_stopped += res.stopped_count
+        pids_seen.extend(res.pids)
     if total_stopped > 0:
-        return True, f"Ended {total_stopped}/{total_found} instance(s)"
+        pid_note = f" (PIDs: {', '.join(str(p) for p in pids_seen[:5])})" if pids_seen else ""
+        return True, f"Silently ended {total_stopped}/{total_found} instance(s){pid_note}"
     if total_found == 0:
         return False, "No matching running window or background process found"
     return False, f"Failed to stop running process ({total_found} remaining)"

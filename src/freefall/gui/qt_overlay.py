@@ -674,6 +674,7 @@ class _FloatingPillWindow(QWidget):
 
         self._hover_btn: str | None = None
         self._btn_boxes: dict[str, QRectF] = {}
+        self._on_start: Callable[[], None] | None = None
 
         self._font_title = QFont(_FONT_FAMILY, 9, QFont.Weight.Bold)
         self._font_detail = QFont(_FONT_FAMILY, 9, QFont.Weight.Normal)
@@ -830,6 +831,10 @@ class _FloatingPillWindow(QWidget):
         if event.button() != Qt.MouseButton.LeftButton:
             return
         hit = self._hit_button(event.position())
+        if hit == "start":
+            if self._on_start is not None:
+                self._on_start()
+            return
         if hit == "stop":
             self._state.trigger_stop()
             return
@@ -898,18 +903,26 @@ class _FloatingPillWindow(QWidget):
         # Right-side controls first so we know remaining space for title + detail
         cursor_x = w - 8.0
 
-        # Clickable rounded Stop pill button
-        stop_w = 54.0
-        stop_rect = QRectF(cursor_x - stop_w, 7.0, stop_w, h - 14.0)
-        stop_hover = self._hover_btn == "stop"
-        p.setPen(QPen(_qcolor(COLOR_CUTAWAY if stop_hover else _PILL_BORDER, 0.95), 1.1))
-        p.setBrush(_qcolor(COLOR_CUTAWAY if stop_hover else COLOR_BUTTON_BG, 0.96))
-        p.drawRoundedRect(stop_rect, (h - 14.0) * 0.5, (h - 14.0) * 0.5)
+        # Dynamic Start / Stop pill button (Start voice when idle, Stop when active)
+        is_busy = snap.mic_active or snap.status in (
+            BuddyState.LISTENING,
+            BuddyState.THINKING,
+            BuddyState.WORKING,
+        )
+        btn_key = "stop" if is_busy else "start"
+        btn_label = "Stop" if is_busy else "Start"
+        btn_w = 56.0
+        btn_rect = QRectF(cursor_x - btn_w, 7.0, btn_w, h - 14.0)
+        btn_hover = self._hover_btn == btn_key
+        btn_accent = COLOR_CUTAWAY if is_busy else COLOR_LANDED
+        p.setPen(QPen(_qcolor(btn_accent if (btn_hover or not is_busy) else _PILL_BORDER, 0.95), 1.1))
+        p.setBrush(_qcolor(btn_accent if btn_hover else (COLOR_BUTTON_BG if is_busy else "#133126"), 0.96))
+        p.drawRoundedRect(btn_rect, (h - 14.0) * 0.5, (h - 14.0) * 0.5)
         p.setFont(self._font_btn)
         p.setPen(_qcolor(COLOR_TEXT, 1.0))
-        p.drawText(stop_rect, Qt.AlignmentFlag.AlignCenter, "Stop")
-        self._btn_boxes["stop"] = stop_rect
-        cursor_x = stop_rect.left() - 8.0
+        p.drawText(btn_rect, Qt.AlignmentFlag.AlignCenter, btn_label)
+        self._btn_boxes[btn_key] = btn_rect
+        cursor_x = btn_rect.left() - 8.0
 
         # Live elapsed timer badge
         show_elapsed = snap.status in (
@@ -1086,12 +1099,14 @@ class QtWindowsOverlay:
         on_stop: Callable[[], None],
         on_confirm: Callable[[bool], None],
         exclude_from_capture: bool = True,
+        on_start: Callable[[], None] | None = None,
     ) -> None:
         if QApplication.instance() is None:
             raise RuntimeError("QApplication must exist before creating QtWindowsOverlay")
 
         win32.ensure_dpi_aware()
         self._on_stop = on_stop
+        self._on_start = on_start
         self._on_confirm = on_confirm
         self._closed = False
         self._visible = False
@@ -1109,6 +1124,7 @@ class QtWindowsOverlay:
 
         self._ink_win = _InkCanvasWindow()
         self._pill_win = _FloatingPillWindow(self._state)
+        self._pill_win._on_start = self._handle_start
         self._ink_win.set_work_area(work_area)
         self._pill_win.set_work_area(work_area)
         self._ink_win.sync_win32(excluded=exclude_from_capture)
@@ -1125,6 +1141,10 @@ class QtWindowsOverlay:
     def _handle_stop(self) -> None:
         if self._on_stop is not None:
             self._on_stop()
+
+    def _handle_start(self) -> None:
+        if self._on_start is not None:
+            self._on_start()
 
     def _wake_loop(self) -> None:
         if not self._closed:
