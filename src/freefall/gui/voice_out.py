@@ -1,4 +1,4 @@
-"""Real-time audio output for Freefall Windows GUI.
+"""Real-time audio output for SkyBlitz Windows GUI.
 
 Provides:
 1. ``OptionalSpeakerPlayer`` — streams 24 kHz mono PCM16 frames from Gemini Live

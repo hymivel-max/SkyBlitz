@@ -1,4 +1,4 @@
-"""Flicker-free Tkinter + Win32 overlay windows for Freefall.
+"""Flicker-free Tkinter + Win32 overlay windows for SkyBlitz.
 
 Attaches three lightweight ``tk.Toplevel`` windows to the caller's existing
 ``tk.Tk`` root (never creates a second Tk root):

@@ -1,4 +1,4 @@
-"""Background asyncio WebSocket client for Freefall's ``/v1/session`` protocol.
+"""Background asyncio WebSocket client for SkyBlitz's ``/v1/session`` protocol.
 
 Handles:
 - JSON Envelope framing matching ``protocol/freefall-protocol.v1.json``
@@ -44,13 +44,13 @@ def compute_owner_proof(token: str, role: bytes, nonce: str) -> str:
 
 
 def pack_media_frame(kind: int, payload: bytes, seq: int, ts: float | None = None) -> bytes:
-    """Pack a Freefall binary MediaFrame with the 13-byte ``>BdI`` header."""
+    """Pack a SkyBlitz binary MediaFrame with the 13-byte ``>BdI`` header."""
     stamp = time.monotonic() if ts is None else float(ts)
     return MEDIA_HEADER.pack(kind & 0xFF, stamp, seq & 0xFFFFFFFF) + payload
 
 
 def unpack_media_frame(data: bytes) -> tuple[int, float, int, bytes] | None:
-    """Unpack a Freefall binary MediaFrame, returning ``(kind, ts, seq, payload)``."""
+    """Unpack a SkyBlitz binary MediaFrame, returning ``(kind, ts, seq, payload)``."""
     if len(data) < MEDIA_HEADER.size:
         return None
     kind, ts, seq = MEDIA_HEADER.unpack_from(data, 0)
@@ -197,7 +197,7 @@ class OptionalMicCapture:
     @staticmethod
     def is_available() -> tuple[bool, str]:
         if importlib.util.find_spec("sounddevice") is None:
-            return False, "sounddevice not installed (pip install 'freefall[voice]')"
+            return False, "sounddevice not installed (pip install 'skyblitz[voice]')"
         return True, "ready"
 
     @property
@@ -251,7 +251,7 @@ class OptionalMicCapture:
 # --------------------------------------------------------------- WS client
 
 class FreefallWSClient:
-    """Dedicated background-thread asyncio WebSocket client for Freefall."""
+    """Dedicated background-thread asyncio WebSocket client for SkyBlitz."""
 
     def __init__(
         self,

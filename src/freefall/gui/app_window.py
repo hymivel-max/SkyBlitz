@@ -1,4 +1,4 @@
-"""Freefall Windows Desktop GUI built on stdlib ``tkinter`` / ``ttk`` + Win32 ``ctypes``.
+"""SkyBlitz Windows Desktop GUI built on stdlib ``tkinter`` / ``ttk`` + Win32 ``ctypes``.
 
 Zero external GUI dependencies. Mirrors macOS ``Theme.swift`` aesthetics and
 talks to the local ``freefall serve`` brain over ``/v1/session``.
@@ -156,7 +156,7 @@ def _format_elapsed(ms: float) -> str:
     return f"{ms / 1000.0:.1f}s"
 
 
-PLACEHOLDER_TEXT = "Ask Freefall to do something..."
+PLACEHOLDER_TEXT = "Ask SkyBlitz to do something..."
 MODE_LABELS = (
     ("dry-run", "Dry-run"),
     ("background", "Background"),
@@ -262,7 +262,7 @@ class GlobalHotkey:
 # --------------------------------------------------------------- Floating overlay
 
 class FloatingOverlay:
-    """Compact always-on-top Freefall Drop pill with inline confirmation banner."""
+    """Compact always-on-top SkyBlitz Drop pill with inline confirmation banner."""
 
     def __init__(
         self,
@@ -306,7 +306,7 @@ class FloatingOverlay:
 
         self._status_lbl = tk.Label(
             self._row,
-            text="Freefall · Ready",
+            text="SkyBlitz · Ready",
             bg=Palette.OVERLAY_BG,
             fg=Palette.INK,
             font=fonts.small_bold,
@@ -386,7 +386,7 @@ class FloatingOverlay:
         self._state = state
         accent, _bg, word = buddy_style(state)
         self._dot.itemconfigure(self._dot_id, fill=accent)
-        self._status_lbl.configure(text=text or f"Freefall · {word}")
+        self._status_lbl.configure(text=text or f"SkyBlitz · {word}")
         short_detail = (detail or "").strip()
         if len(short_detail) > 28:
             short_detail = short_detail[:27] + "…"
@@ -462,7 +462,9 @@ class _WindowsOverlayAdapter:
 
     def set_status(self, state: str, text: str | None = None, detail: str = "") -> None:
         label = (detail or text or "").strip()
-        if label.startswith("Freefall · "):
+        if label.startswith("SkyBlitz · "):
+            label = label[len("SkyBlitz · ") :]
+        elif label.startswith("Freefall · "):
             label = label[len("Freefall · ") :]
         mapping = {
             "ready": "idle",
@@ -543,7 +545,7 @@ class SettingsDialog(tk.Toplevel):
         initial_tab: int = 0,
     ) -> None:
         super().__init__(parent)
-        self.title("Freefall Settings")
+        self.title("SkyBlitz Settings")
         self.configure(bg=Palette.BG)
         self.geometry("660x540")
         self.minsize(580, 460)
@@ -862,11 +864,11 @@ class SettingsDialog(tk.Toplevel):
 
         options = (
             (self._overlay_var, "Show floating Drop overlay pill on desktop"),
-            (self._exclude_cap_var, "Hide Freefall windows from screen capture (WDA_EXCLUDEFROMCAPTURE)"),
+            (self._exclude_cap_var, "Hide SkyBlitz windows from screen capture (WDA_EXCLUDEFROMCAPTURE)"),
             (self._confirm_risky_var, "Confirm risky actions before executing"),
             (self._turbo_var, "⚡ Turbo mode (auto-approve normal actions, zero popup wait; DENY rules stay active)"),
             (self._live_var, "Enable Live streaming mode by default"),
-            (self._auto_start_var, "Automatically start local Freefall brain on launch"),
+            (self._auto_start_var, "Automatically start local SkyBlitz brain on launch"),
             (self._hotkey_var, "Enable global toggle hotkey (Alt+Space / Ctrl+Shift+Space)"),
         )
         for var, label in options:
@@ -1026,7 +1028,7 @@ class SettingsDialog(tk.Toplevel):
         dep_lines = [f"- {k}: {'OK' if ok else 'MISSING'} ({d})" for k, (ok, d) in deps.items()]
         report = "\n".join(
             [
-                "Freefall Windows GUI Diagnostics Report",
+                "SkyBlitz Windows GUI Diagnostics Report",
                 f"Python: {sys.version}",
                 f"Platform: {sys.platform}",
                 f"Provider: {self._brain.provider_spec}",
@@ -1061,12 +1063,12 @@ class SettingsDialog(tk.Toplevel):
 # --------------------------------------------------------------- Main Application
 
 class FreefallApp:
-    """Main Freefall Windows Desktop Application window."""
+    """Main SkyBlitz Windows Desktop Application window."""
 
     def __init__(self, root: tk.Tk | None = None) -> None:
         enable_dpi_awareness()
         self.root = root or tk.Tk()
-        self.root.title("Freefall")
+        self.root.title("SkyBlitz")
         self.root.geometry("760x700")
         self.root.minsize(640, 560)
 
@@ -1197,7 +1199,7 @@ class FreefallApp:
 
         title_col = tk.Frame(hdr, bg=Palette.BG)
         title_col.pack(side="left")
-        tk.Label(title_col, text="Freefall", bg=Palette.BG, fg=Palette.INK, font=self.fonts.title).pack(anchor="w")
+        tk.Label(title_col, text="SkyBlitz", bg=Palette.BG, fg=Palette.INK, font=self.fonts.title).pack(anchor="w")
         self._subtitle_lbl = tk.Label(
             title_col, text="Windows Desktop Agent", bg=Palette.BG, fg=Palette.INK3, font=self.fonts.caption
         )
@@ -1675,7 +1677,7 @@ class FreefallApp:
             self._subtitle_lbl.configure(text=detail[:58])
         if hasattr(self, "overlay") and self.overlay is not None:
             try:
-                self.overlay.set_status(state, f"Freefall · {word}", detail)
+                self.overlay.set_status(state, f"SkyBlitz · {word}", detail)
             except Exception:
                 pass
 
@@ -2180,7 +2182,7 @@ class FreefallApp:
     def _copy_error_report(self) -> None:
         report = "\n".join(
             [
-                f"Freefall Error Report ({self.brain.provider_spec})",
+                f"SkyBlitz Error Report ({self.brain.provider_spec})",
                 f"Mode: {self.settings.mode}",
                 f"Error: {self._last_error_text}",
                 "",
@@ -2692,7 +2694,7 @@ class FreefallApp:
 # --------------------------------------------------------------- Entry points
 
 def launch_gui() -> int:
-    """Create and run the Freefall Windows Desktop GUI."""
+    """Create and run the SkyBlitz Windows Desktop GUI."""
     enable_dpi_awareness()
     root = tk.Tk()
     _app = FreefallApp(root)

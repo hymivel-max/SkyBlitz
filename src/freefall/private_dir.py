@@ -113,7 +113,7 @@ def _ensure_private_dir_windows(path: Path, label: str) -> None:
         # upgraded ~/.freefall): a new folder Freefall makes is private.
         raise PermissionError(
             f"{label} must be private: only you, SYSTEM and Administrators may open it. Other accounts can write "
-            "to it: rename it and start Freefall again to get a new private folder"
+            "to it: rename it and start SkyBlitz again to get a new private folder"
         )
 
 

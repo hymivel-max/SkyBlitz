@@ -48,7 +48,7 @@ TO_A_PERSON = 0.2
 NAMED_PERSON = 0.1
 
 # The product's name: "freefall, what is this", "hey freefall, open my mail".
-WAKE_WORDS = frozenset({"freefall"})
+WAKE_WORDS = frozenset({"freefall", "skyblitz"})
 
 # Greetings before the wake word ("hola freefall, pon música").
 GREETINGS = frozenset("there hello hola ehi ciao hallo oi ola salut bonjour привет".split())

@@ -1,4 +1,4 @@
-"""60 FPS hardware-composited translucent Qt6 Windows overlay for Freefall.
+"""60 FPS hardware-composited translucent Qt6 Windows overlay for SkyBlitz.
 
 Provides a two-window HUD matching ``freefall.overlay.WindowsOverlay``:
   1. ``_InkCanvasWindow``: Click-through full-monitor-work-area translucent
@@ -7,7 +7,7 @@ Provides a two-window HUD matching ``freefall.overlay.WindowsOverlay``:
      cursor with an 8-dot glow trail, and a bottom-center dark-glass caption
      bubble.
   2. ``_FloatingPillWindow``: Interactive non-activating draggable frosted pill
-     displaying status dot, ``"Freefall · <State>"``, detail snippet, elapsed
+     displaying status dot, ``"SkyBlitz · <State>"``, detail snippet, elapsed
      timer / mic indicator, ``Stop`` button, and an expandable confirmation card
      with a 1.0s settle-safety circular countdown arc.
 """
@@ -180,6 +180,7 @@ class _InkCanvasWindow(QWidget):
         self._dot_x: float | None = None
         self._dot_y: float | None = None
         self._trail: deque[tuple[float, float, float]] = deque(maxlen=_TRAIL_MAX_DOTS)
+        self._cursor_mode: bool = False
 
         self._font_label = QFont(_FONT_FAMILY, 9, QFont.Weight.DemiBold)
         self._font_step = QFont(_FONT_FAMILY, 9, QFont.Weight.Bold)
@@ -551,13 +552,24 @@ class _InkCanvasWindow(QWidget):
         p.setPen(QPen(_qcolor(accent, 0.96), 2.2))
         p.drawEllipse(QPointF(dx, dy), ring_r, ring_r)
 
+        if self._cursor_mode:
+            # Independent SkyBlitz Cursor precision crosshairs
+            inner_tick = ring_r + 3.0
+            outer_tick = ring_r + 9.5
+            p.setPen(QPen(_qcolor(_PILL_BG, 0.85), 3.4, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+            for ax, ay in ((1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0)):
+                p.drawLine(QPointF(dx + ax * inner_tick, dy + ay * inner_tick), QPointF(dx + ax * outer_tick, dy + ay * outer_tick))
+            p.setPen(QPen(_qcolor(COLOR_LANDED, 0.95), 1.8, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+            for ax, ay in ((1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0)):
+                p.drawLine(QPointF(dx + ax * inner_tick, dy + ay * inner_tick), QPointF(dx + ax * outer_tick, dy + ay * outer_tick))
+
         # Center cursor jewel
         p.setPen(QPen(_qcolor(_PILL_BG, 0.95), 1.5))
-        p.setBrush(_qcolor(accent, 1.0))
+        p.setBrush(_qcolor(COLOR_LANDED if self._cursor_mode else accent, 1.0))
         p.drawEllipse(QPointF(dx, dy), 5.0, 5.0)
 
         if snap.target and snap.target.label:
-            self._paint_tag_pill(p, dx + 19.0, dy - 12.0, snap.target.label, accent)
+            self._paint_tag_pill(p, dx + 19.0, dy - 12.0, snap.target.label, COLOR_LANDED if self._cursor_mode else accent)
 
     def _paint_caption_bubble(self, p: QPainter, snap: OverlaySnapshot, now: float) -> None:
         cap = snap.caption
@@ -571,7 +583,7 @@ class _InkCanvasWindow(QWidget):
             if rem < 0.5:
                 alpha = max(0.0, rem / 0.5)
 
-        accent, role_title = _CAPTION_TINTS.get(cap.kind, (COLOR_CANOPY, "Freefall"))
+        accent, role_title = _CAPTION_TINTS.get(cap.kind, (COLOR_CANOPY, "SkyBlitz"))
         fm_body = QFontMetricsF(self._font_caption)
         fm_tag = QFontMetricsF(self._font_caption_tag)
 
@@ -933,7 +945,7 @@ class _FloatingPillWindow(QWidget):
                 p.drawLine(QPointF(bx, cy - bh * 0.5), QPointF(bx, cy + bh * 0.5))
             cursor_x = bar_base_x - 8.0
 
-        # Primary title: "Freefall · <State>" + detail snippet
+        # Primary title: "SkyBlitz · <State>" + detail snippet
         text_left = 34.0
         avail_w = max(40.0, cursor_x - text_left)
         title_str = f"SkyBlitz · {self._state_word}"
@@ -1121,6 +1133,10 @@ class QtWindowsOverlay:
     def _on_wake(self) -> None:
         if not self._closed:
             self._tick()
+
+    def set_cursor_mode(self, enabled: bool) -> None:
+        self._ink_win._cursor_mode = bool(enabled)
+        self._ink_win.update()
 
     def set_visible(self, visible: bool) -> None:
         self._visible = bool(visible)

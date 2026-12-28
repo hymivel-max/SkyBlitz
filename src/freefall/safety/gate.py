@@ -3391,13 +3391,13 @@ class SafetyGate:
             return Verdict("deny", "dangerous shell text")
         agent = starts_freefall_agent(text)
         if agent == "deny":
-            return Verdict("deny", "starts another Freefall agent with its checks off")
+            return Verdict("deny", "starts another SkyBlitz agent with its checks off")
         # After the agent deny: "sc stop WinDefend && freefall run
         # --yes-live x" is refused, not asked.
         if self.platform == "windows" and windows_asks(text):
             return Verdict("confirm", DEFENDER_REASON)
         if agent == "confirm":
-            return Verdict("confirm", "starts another Freefall agent")
+            return Verdict("confirm", "starts another SkyBlitz agent")
         # A $'...' anywhere whose escape spells a letter or digit, as in
         # $'\x73'udo, asks, whatever the quoting around it. It catches what
         # the readings above may miss when escape codes spell the command;
@@ -3510,7 +3510,7 @@ class SafetyGate:
         return Verdict(
             "deny",
             f"refused: {what} {effect}, and the user's request does not ask for that. "
-            f"Freefall runs {SYSTEM_NAMES} only when the user's own request names it; do not try another way",
+            f"SkyBlitz runs {SYSTEM_NAMES} only when the user's own request names it; do not try another way",
         )
 
     def permission_target(

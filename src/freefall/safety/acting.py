@@ -33,7 +33,7 @@ except ImportError:  # macOS and Linux: fcntl.flock above
 
 FILE_NAME = "acting.lock"
 MESSAGE = (
-    "Another Freefall agent is acting on this computer. Stop it first (Esc twice, or Stop in the app), then try again."
+    "Another SkyBlitz agent is acting on this computer. Stop it first (Esc twice, or Stop in the app), then try again."
 )
 # Windows lets go of a dead process's byte-range locks a fraction of a
 # millisecond after it exits (its handle table is closed asynchronously), so a
@@ -58,7 +58,7 @@ class LockUnavailable(AgentActing):
     def __init__(self, exc: OSError):
         why = exc.strerror or type(exc).__name__
         super().__init__(
-            f"Freefall cannot create its acting lock ({why}), so it will not act. "
+            f"SkyBlitz cannot create its acting lock ({why}), so it will not act. "
             "Check that your home folder is writable, then try again."
         )
 

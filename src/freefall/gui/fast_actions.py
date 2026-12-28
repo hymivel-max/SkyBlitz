@@ -26,6 +26,7 @@ from urllib.parse import quote_plus
 
 from .._win32 import OUR_TAG
 from ..open_links import FILE_LIKE_TLDS, MAX_LINK_CHARS, instant_link, link_error
+from .skyblitz_cursor import execute_cursor_action, parse_cursor_command
 
 CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
 CREATE_NEW_CONSOLE = getattr(subprocess, "CREATE_NEW_CONSOLE", 0x00000010)
@@ -512,7 +513,12 @@ def _match_single(text: str) -> dict[str, Any] | None:
         return None
     low = norm.casefold()
 
-    # 1. Media / system keys
+    # 1. Dedicated independent cursor commands (move, click, right-click, double-click, scroll)
+    cursor_act = parse_cursor_command(norm)
+    if cursor_act is not None:
+        return cursor_act
+
+    # 2. Media / system keys
     media = MEDIA_ACTIONS.get(low)
     if media is not None:
         action, vk, summary = media
@@ -872,6 +878,9 @@ def _execute_single(action: dict[str, Any]) -> tuple[bool, str]:
         return _open_folder(str(action.get("path", "")))
     if kind == "media":
         return _send_media_key(int(action["vk"]))
+    if kind == "cursor":
+        res = execute_cursor_action(action)
+        return res.ok, res.detail or res.summary
     if kind == "hotkey":
         return _send_hotkey_combo(tuple(int(v) for v in action["vks"]))
     if kind == "close_app":

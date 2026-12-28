@@ -1,4 +1,4 @@
-"""Freefall dark-first design tokens and Win32 visual helpers.
+"""SkyBlitz dark-first design tokens and Win32 visual helpers.
 
 Palette mirrors macOS ``app/Sources/FreefallClient/UI/Theme.swift``.
 Zero external dependencies: stdlib ``tkinter``/``ttk`` + ``ctypes`` on Windows.
@@ -13,7 +13,7 @@ from tkinter import ttk
 
 
 class Palette:
-    """Core Freefall color tokens (dark-first modern slate)."""
+    """Core SkyBlitz color tokens (dark-first modern slate)."""
 
     # Brand & semantic accents (matching Theme.swift)
     CANOPY = "#FF6233"
@@ -136,7 +136,7 @@ class Fonts:
 
 
 def apply_ttk_theme(root: tk.Misc, fonts: Fonts) -> ttk.Style:
-    """Apply Freefall's dark-first ttk theme using the built-in ``clam`` base."""
+    """Apply SkyBlitz's dark-first ttk theme using the built-in ``clam`` base."""
     style = ttk.Style(root)
     try:
         style.theme_use("clam")
@@ -383,7 +383,7 @@ def widget_hwnd(widget: tk.Misc) -> int | None:
 
 
 def set_window_dark_titlebar(widget: tk.Misc) -> bool:
-    """Ask Windows DWM to paint a dark title bar matching Freefall's palette."""
+    """Ask Windows DWM to paint a dark title bar matching SkyBlitz's palette."""
     if sys.platform != "win32":
         return False
     hwnd = widget_hwnd(widget)

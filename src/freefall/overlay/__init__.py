@@ -1,4 +1,4 @@
-"""Zero-dependency Windows overlay subsystem for Freefall.
+"""Zero-dependency Windows overlay subsystem for SkyBlitz.
 
 Provides a click-through HUD/ink canvas, an interactive non-activating status
 pill (with action confirmation card), and a transient caption toast built with

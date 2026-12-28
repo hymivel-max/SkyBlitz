@@ -216,8 +216,8 @@ python -m freefall run --provider openai-compatible:meta-llama/Llama-Vision-Free
 
 ### 1. Clone or Download the Repository
 ```powershell
-git clone https://github.com/walidboulanouar/freefall.git
-cd FreeFall
+git clone https://github.com/hymivel-max/SkyBlitz.git
+cd SkyBlitz
 ```
 *(Or download and extract the full SkyBlitz project folder.)*
 
@@ -247,7 +247,7 @@ You should see `Screen capture: ok`, `Microphone: ok`, and your display resoluti
 $env:PYTHONPATH = "src"
 python -m freefall.gui
 ```
-Or create a one-click `SkyBlitz.bat` in the project root:
+Or double-click `SkyBlitz.bat` in the project root:
 ```bat
 @echo off
 cd /d "%~dp0"
@@ -290,7 +290,7 @@ flowchart TB
         Proto["JSON Envelopes + >BdI Binary MediaFrames\nHMAC-SHA256 Owner Auth"]
     end
 
-    subgraph Brain["🧠 Freefall Brain Server (src/freefall/)"]
+    subgraph Brain["🧠 SkyBlitz Brain Server (src/freefall/)"]
         Srv["Session Manager & Task Store (SQLite WAL)\n(server/ · tasks/)"]
         Gate["🛡️ SafetyGate & Secret Redactor\n(safety/ · redact.py)"]
         Prov["🌐 Origin-Pooled Providers\n(Gemini · OpenAI · Claude · OpenRouter · Custom URL)"]

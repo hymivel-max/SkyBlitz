@@ -6,7 +6,7 @@ Thanks for helping. A few rules keep this project safe to run on people's machin
 
 We review PRs that show their work and move the project forward. Most changes
 here are written with a coding agent, so we want to see how yours was made,
-that it works, and what it improves. Freefall acts on people's Macs, so every
+that it works, and what it improves. SkyBlitz acts on people's computers, so every
 change meets the same high bar, and we would rather review a few real fixes
 well than many small ones.
 
@@ -41,7 +41,7 @@ for each of these:
 3. **Before and after proof**: a test in the PR that fails on main and passes
    on the PR, with both outputs.
 4. **Impact**: which of the four kinds above it is, with the raw output, and
-   why it matters to people who use Freefall.
+   why it matters to people who use SkyBlitz.
 5. **Commands to reproduce**: the exact commands behind every number.
    Maintainers rerun the benchmark and the suite on our own test Mac before
    review; if our numbers do not match yours within the margin you state,
@@ -148,7 +148,7 @@ in a test that makes many calls, share one loop (`asyncio.Runner`, as in
 
 ## How we review contributions
 
-Freefall can see your screen and act in your apps, and many people send
+SkyBlitz can see your screen and act in your apps, and many people send
 changes, so every change goes through the same steps:
 
 - **Read by the maintainer.** Every change is reviewed by the maintainer
@@ -165,7 +165,7 @@ changes, so every change goes through the same steps:
 - **The safety gate holds.** It asks before sending a
   message or email, deleting, purchases and payments, and entering
   credentials. No answer within 60 s means no, a client with no screen
-  answers no unless told otherwise, and Space or Return asks when Freefall
+  answers no unless told otherwise, and Space or Return asks when SkyBlitz
   cannot tell what it would press. Quitting an app or closing a window or
   tab asks even with confirmations off. Details: [SECURITY.md](SECURITY.md).
 
