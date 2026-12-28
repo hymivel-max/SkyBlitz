@@ -1,4 +1,4 @@
-"""Thread-safe state model for the Freefall Windows overlay."""
+"""Thread-safe state model for the SkyBlitz Windows overlay."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Callable
 
-# Freefall palette tokens
+# SkyBlitz palette tokens
 COLOR_CANOPY = "#FF6233"
 COLOR_SKY = "#5E9BFF"
 COLOR_HOLD = "#F2A600"

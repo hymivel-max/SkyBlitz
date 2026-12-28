@@ -1,0 +1,186 @@
+"""Tests for SkyBlitz Non-Display Background Manager, self-protection, and Qt6 Bg Manager tab."""
+
+from __future__ import annotations
+
+import os
+import time
+
+import pytest
+
+from freefall.gui import fast_actions
+from freefall.gui.non_display_manager import (
+    NonDisplayManager,
+    WindowEntry,
+    is_protected_name,
+    is_protected_process,
+    parse_non_display_command,
+    register_protected_pid,
+    unregister_protected_pid,
+)
+
+
+def _mock_mgr() -> NonDisplayManager:
+    own = os.getpid()
+    procs = [
+        (own, 1, "python.exe", 64.0),
+        (4242, 1, "explorer.exe", 110.0),
+        (5001, 1, "notepad.exe", 12.5),
+        (5002, 1, "notepad.exe", 14.0),
+        (6001, 1, "chrome.exe", 220.0),
+    ]
+    wins = [
+        WindowEntry(hwnd=101, pid=5001, title="Untitled - Notepad", visible=True),
+        WindowEntry(hwnd=102, pid=5002, title="Notes - Notepad", visible=True),
+        WindowEntry(hwnd=201, pid=6001, title="Docs - Google Chrome", visible=True),
+    ]
+    return NonDisplayManager(process_provider=lambda: procs, window_provider=lambda: wins)
+
+
+def test_self_and_os_protection_guards() -> None:
+    own = os.getpid()
+    fake_brain_pid = 999991
+    register_protected_pid(fake_brain_pid)
+    try:
+        assert is_protected_process(own, "python.exe") is True
+        assert is_protected_process(fake_brain_pid, "helper.exe") is True
+        assert is_protected_name("skyblitz") is True
+        assert is_protected_name("freefall") is True
+        assert is_protected_name("explorer.exe") is True
+        assert is_protected_name("notepad.exe") is False
+
+        mgr = _mock_mgr()
+        for target in ("skyblitz", "freefall", "self", "python", "explorer", own, fake_brain_pid):
+            res = mgr.stop_app(target)
+            assert res.matched is True
+            assert res.ok is False
+            assert res.protected is True
+
+        wres = mgr.window_action("skyblitz", "close")
+        assert wres.ok is False and wres.protected is True
+    finally:
+        unregister_protected_pid(fake_brain_pid)
+
+
+def test_snapshot_and_exact_app_counts() -> None:
+    mgr = _mock_mgr()
+    snap = mgr.snapshot()
+    assert snap.total_processes == 5
+    assert snap.total_apps == 4
+    assert snap.total_windows == 3
+
+    cnt = mgr.count_app("notepad")
+    assert cnt.ok is True
+    assert cnt.found_count == 2
+    assert cnt.pids == (5001, 5002)
+    assert "2 background process(es)" in cnt.summary
+
+    status = mgr.status()
+    assert status.ok is True
+    assert "5 processes" in status.summary
+
+
+def test_real_win32_snapshot_includes_self_protected() -> None:
+    mgr = NonDisplayManager()
+    snap = mgr.snapshot()
+    assert snap.total_processes > 5
+    own = os.getpid()
+    self_rows = [p for p in snap.processes if p.pid == own]
+    assert len(self_rows) == 1
+    assert self_rows[0].protected is True
+    assert self_rows[0].is_self is True
+
+
+@pytest.mark.parametrize(
+    "cmd,expected_op,expected_target",
+    [
+        ("bg status", "status", None),
+        ("list background apps", "status", None),
+        ("open background task manager", "status", None),
+        ("count notepad", "count", "notepad"),
+        ("how many chrome running", "count", "chrome"),
+        ("open notepad in background", "launch_background", "notepad"),
+        ("bg open task manager", "launch_background", "task manager"),
+        ("stop notepad in background", "stop_app", "notepad"),
+        ("bg stop calc", "stop_app", "calc"),
+        ("stop skyblitz", "stop_app", "skyblitz"),
+        ("bg minimize chrome", "window_action", "chrome"),
+    ],
+)
+def test_non_display_fast_actions_parser(cmd: str, expected_op: str, expected_target: str | None) -> None:
+    parsed = parse_non_display_command(cmd)
+    assert parsed is not None
+    assert parsed["kind"] == "non_display"
+    assert parsed["op"] == expected_op
+    if expected_target is not None:
+        assert parsed["target"].lower() == expected_target
+
+    fa = fast_actions.match_fast_action(cmd)
+    assert fa is not None
+    assert fa["kind"] == "non_display"
+
+
+def test_foreground_open_stays_regular_fast_action() -> None:
+    fa = fast_actions.match_fast_action("open notepad")
+    assert fa is not None
+    assert fa["kind"] == "app"
+
+    res = fast_actions.execute_fast_action("stop skyblitz")
+    assert res.matched is True
+    assert res.ok is False
+    assert "Protected" in res.detail or "Protected" in res.summary
+
+
+def test_qt_app_non_display_manager_tab_and_self_guard() -> None:
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QApplication
+
+    from freefall.gui.qt_app import QtFreefallApp
+
+    app = QApplication.instance() or QApplication([])
+    win = QtFreefallApp(auto_start_brain=False)
+    try:
+        win.show()
+        app.processEvents()
+
+        assert win.non_display.enabled is False
+
+        # Click Non-Display button -> switches mode, focuses Bg Manager tab, scans processes
+        QTest.mouseClick(win._non_display_btn, Qt.MouseButton.LeftButton)
+        assert win.non_display.enabled is True
+        assert win.settings.mode == "background"
+        assert win._tabs.currentIndex() == 3
+
+        deadline = time.monotonic() + 3.0
+        while time.monotonic() < deadline and win._bg_snapshot is None:
+            app.processEvents()
+            win._on_frame_tick()
+            time.sleep(0.02)
+
+        assert win._bg_snapshot is not None
+        assert win._bg_snapshot.total_processes > 0
+        assert "Protected:" in win._bg_summary_lbl.text()
+
+        # Attempt self-stop from GUI input -> must be safely blocked
+        win._bg_app_input.setText("skyblitz")
+        QTest.mouseClick(win._bg_stop_btn, Qt.MouseButton.LeftButton)
+
+        deadline = time.monotonic() + 2.0
+        while time.monotonic() < deadline:
+            app.processEvents()
+            win._on_frame_tick()
+            if "Protected:" in win._last_error_text:
+                break
+            time.sleep(0.02)
+
+        assert "Protected:" in win._last_error_text
+        assert win.non_display.enabled is True
+
+        # Toggle OFF cleanly
+        QTest.mouseClick(win._non_display_btn, Qt.MouseButton.LeftButton)
+        assert win.non_display.enabled is False
+    finally:
+        win.shutdown()
+        win.close()
+        app.processEvents()

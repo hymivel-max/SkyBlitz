@@ -1,4 +1,4 @@
-"""Freefall dark-first design tokens and Win32 visual helpers.
+"""SkyBlitz dark-first design tokens and Win32 visual helpers.
 
 Palette mirrors macOS ``app/Sources/FreefallClient/UI/Theme.swift``.
 Zero external dependencies: stdlib ``tkinter``/``ttk`` + ``ctypes`` on Windows.
@@ -13,7 +13,7 @@ from tkinter import ttk
 
 
 class Palette:
-    """Core Freefall color tokens (dark-first modern slate)."""
+    """Core SkyBlitz color tokens (dark-first modern slate)."""
 
     # Brand & semantic accents (matching Theme.swift)
     CANOPY = "#FF6233"
@@ -136,7 +136,7 @@ class Fonts:
 
 
 def apply_ttk_theme(root: tk.Misc, fonts: Fonts) -> ttk.Style:
-    """Apply Freefall's dark-first ttk theme using the built-in ``clam`` base."""
+    """Apply SkyBlitz's dark-first ttk theme using the built-in ``clam`` base."""
     style = ttk.Style(root)
     try:
         style.theme_use("clam")
@@ -383,7 +383,7 @@ def widget_hwnd(widget: tk.Misc) -> int | None:
 
 
 def set_window_dark_titlebar(widget: tk.Misc) -> bool:
-    """Ask Windows DWM to paint a dark title bar matching Freefall's palette."""
+    """Ask Windows DWM to paint a dark title bar matching SkyBlitz's palette."""
     if sys.platform != "win32":
         return False
     hwnd = widget_hwnd(widget)
@@ -439,20 +439,13 @@ def get_foreground_hwnd() -> int | None:
         return None
 
 
-def restore_foreground_hwnd(hwnd: int | None) -> bool:
-    """Bring ``hwnd`` back to the foreground before Drive commands run."""
+def restore_foreground_hwnd(hwnd: int | None, exclude_hwnds: tuple[int, ...] = ()) -> bool:
+    """Bring ``hwnd`` back to the foreground before Drive/typing commands run."""
     if sys.platform != "win32" or not hwnd:
         return False
     try:
-        import ctypes
+        from ..act.win_window_ops import smart_focus_window
 
-        user32 = ctypes.windll.user32
-        user32.IsWindow.argtypes = [ctypes.c_void_p]
-        user32.IsWindow.restype = ctypes.c_int
-        if not user32.IsWindow(ctypes.c_void_p(hwnd)):
-            return False
-        user32.SetForegroundWindow.argtypes = [ctypes.c_void_p]
-        user32.SetForegroundWindow.restype = ctypes.c_int
-        return bool(user32.SetForegroundWindow(ctypes.c_void_p(hwnd)))
+        return smart_focus_window(int(hwnd), exclude_hwnds=exclude_hwnds, wait_s=0.45)
     except Exception:
         return False

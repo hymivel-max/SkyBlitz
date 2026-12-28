@@ -1,4 +1,4 @@
-"""Background asyncio WebSocket client for Freefall's ``/v1/session`` protocol.
+"""Background asyncio WebSocket client for SkyBlitz's ``/v1/session`` protocol.
 
 Handles:
 - JSON Envelope framing matching ``protocol/freefall-protocol.v1.json``
@@ -44,13 +44,13 @@ def compute_owner_proof(token: str, role: bytes, nonce: str) -> str:
 
 
 def pack_media_frame(kind: int, payload: bytes, seq: int, ts: float | None = None) -> bytes:
-    """Pack a Freefall binary MediaFrame with the 13-byte ``>BdI`` header."""
+    """Pack a SkyBlitz binary MediaFrame with the 13-byte ``>BdI`` header."""
     stamp = time.monotonic() if ts is None else float(ts)
     return MEDIA_HEADER.pack(kind & 0xFF, stamp, seq & 0xFFFFFFFF) + payload
 
 
 def unpack_media_frame(data: bytes) -> tuple[int, float, int, bytes] | None:
-    """Unpack a Freefall binary MediaFrame, returning ``(kind, ts, seq, payload)``."""
+    """Unpack a SkyBlitz binary MediaFrame, returning ``(kind, ts, seq, payload)``."""
     if len(data) < MEDIA_HEADER.size:
         return None
     kind, ts, seq = MEDIA_HEADER.unpack_from(data, 0)
@@ -197,7 +197,7 @@ class OptionalMicCapture:
     @staticmethod
     def is_available() -> tuple[bool, str]:
         if importlib.util.find_spec("sounddevice") is None:
-            return False, "sounddevice not installed (pip install 'freefall[voice]')"
+            return False, "sounddevice not installed (pip install 'skyblitz[voice]')"
         return True, "ready"
 
     @property
@@ -251,7 +251,7 @@ class OptionalMicCapture:
 # --------------------------------------------------------------- WS client
 
 class FreefallWSClient:
-    """Dedicated background-thread asyncio WebSocket client for Freefall."""
+    """Dedicated background-thread asyncio WebSocket client for SkyBlitz."""
 
     def __init__(
         self,
@@ -292,6 +292,18 @@ class FreefallWSClient:
         self._win_backend: Any = None
         self._held_state: Any = None
         self._exec_lock = threading.Lock()
+        self._own_hwnds_fn: Callable[[], tuple[int, ...]] | None = None
+        self._target_hwnd_fn: Callable[[], int | None] | None = None
+
+    def set_window_context(
+        self,
+        *,
+        own_hwnds_fn: Callable[[], tuple[int, ...]] | None = None,
+        target_hwnd_fn: Callable[[], int | None] | None = None,
+    ) -> None:
+        """Supply SkyBlitz GUI HWND(s) and last external target HWND for focus verification."""
+        self._own_hwnds_fn = own_hwnds_fn
+        self._target_hwnd_fn = target_hwnd_fn
 
     @property
     def connected(self) -> bool:
@@ -447,13 +459,14 @@ class FreefallWSClient:
         seq = self._frame_seq
         self._last_frame_size = (max(1, int(width)), max(1, int(height)))
         ts = time.monotonic() - self._clock_t0
+        # Send binary frame BEFORE media.frame.meta so server ring already holds f.seq
+        frame = pack_media_frame(MEDIA_SCREEN_FRAME, jpeg_bytes, seq, ts)
+        bin_ok = self._enqueue(frame)
         meta_ok = self._send_envelope(
             "media.frame.meta",
             {"seq": seq, "width": int(width), "height": int(height), "display": 1, "scale": 1, "captured": ts},
         )
-        frame = pack_media_frame(MEDIA_SCREEN_FRAME, jpeg_bytes, seq, ts)
-        bin_ok = self._enqueue(frame)
-        return meta_ok and bin_ok
+        return bin_ok and meta_ok
 
     def send_audio_chunk(self, pcm_bytes: bytes) -> bool:
         if not self._connected or not pcm_bytes:
@@ -809,23 +822,48 @@ class FreefallWSClient:
                         "observed": {"via": "win32", "verb": verb},
                     }
                 try:
-                    from .fast_actions import execute_fast_action
+                    from ..act.win_window_ops import get_hwnd_exe, wait_for_app_window
+                    from .fast_actions import APPS, execute_fast_action, match_fast_action
 
+                    own_hwnds = tuple(self._own_hwnds_fn()) if self._own_hwnds_fn else ()
+                    matched = match_fast_action(f"open {target}")
+                    open_kind = str((matched or {}).get("kind") or "app")
+                    if open_kind not in ("app", "folder", "url"):
+                        open_kind = "app"
                     res = execute_fast_action(f"open {target}")
                     if res.matched and res.ok:
+                        exe_hint = None
+                        tlow = target.casefold()
+                        if tlow in APPS and APPS[tlow].get("exe"):
+                            exe_hint = str(APPS[tlow]["exe"])
+                        if mode != "background" and open_kind == "app":
+                            wait_for_app_window(
+                                exe=exe_hint,
+                                exclude_hwnds=own_hwnds,
+                                timeout_s=2.4,
+                                abort_check=self._abort_exec.is_set,
+                            )
+                        fg_now = self._foreground_hwnd()
+                        opened_exe = get_hwnd_exe(fg_now) if fg_now else (exe_hint or target)
                         self._emit("caption", text=res.summary, kind="info")
                         return {
                             "cmd_id": cmd_id,
                             "ok": True,
                             "at": time.monotonic() - self._clock_t0,
-                            "observed": {"via": "fast_open", "target": target, "summary": res.summary},
+                            "observed": {
+                                "via": "fast_open",
+                                "open": open_kind,
+                                "opened_app": opened_exe or target,
+                                "target": target,
+                                "summary": res.summary,
+                            },
                         }
                     return {
                         "cmd_id": cmd_id,
                         "ok": False,
                         "at": time.monotonic() - self._clock_t0,
-                        "error": res.detail or f"app_not_found: {target}",
-                        "observed": {"via": "fast_open", "target": target},
+                        "error": f"open_not_found: {target}",
+                        "observed": {"via": "fast_open", "target": target, "detail": res.detail},
                     }
                 except Exception as exc:
                     return {
@@ -836,15 +874,47 @@ class FreefallWSClient:
                         "observed": {"via": "fast_open", "target": target},
                     }
 
+            from ..act.win_window_ops import (
+                get_hwnd_exe,
+                is_focus_ready_for_typing,
+                smart_focus_window,
+            )
+
+            own_hwnds = tuple(self._own_hwnds_fn()) if self._own_hwnds_fn else ()
             fg_hwnd = self._foreground_hwnd()
-            if fg_hwnd is None and verb not in ("press", "hold", "release", "wait"):
-                return {
-                    "cmd_id": cmd_id,
-                    "ok": False,
-                    "at": now_at,
-                    "error": "no_foreground_window",
-                    "observed": {"via": "win32", "planned": [line], "verb": verb},
-                }
+            if (fg_hwnd is None or fg_hwnd in own_hwnds) and verb not in ("press", "hold", "release", "wait"):
+                saved = self._target_hwnd_fn() if self._target_hwnd_fn else None
+                if saved and smart_focus_window(saved, exclude_hwnds=own_hwnds, wait_s=0.4):
+                    fg_hwnd = self._foreground_hwnd()
+                else:
+                    return {
+                        "cmd_id": cmd_id,
+                        "ok": False,
+                        "at": now_at,
+                        "error": "no_target_app",
+                        "observed": {"via": "win32", "planned": [line], "verb": verb},
+                    }
+
+            if verb == "type":
+                text_val = str((parsed.args or {}).get("text") or "")
+                max_chars = getattr(backend, "max_type_chars", 1_000)
+                if len(text_val) > max_chars:
+                    return {
+                        "cmd_id": cmd_id,
+                        "ok": False,
+                        "at": now_at,
+                        "error": f"type_too_long: {len(text_val)} > {max_chars}",
+                        "observed": {"via": "win32", "verb": verb},
+                    }
+                ready, reason = is_focus_ready_for_typing(fg_hwnd, exclude_hwnds=own_hwnds)
+                if not ready:
+                    return {
+                        "cmd_id": cmd_id,
+                        "ok": False,
+                        "at": now_at,
+                        "error": reason,
+                        "observed": {"via": "win32", "verb": verb, "foreground_hwnd": fg_hwnd},
+                    }
 
             # Emit visual target / ripple feedback in physical screen coordinates.
             try:
@@ -884,7 +954,20 @@ class FreefallWSClient:
                             "error": "aborted",
                             "observed": {"via": "win32", "verb": verb, "posted": posted, "aborted": True},
                         }
-                    backend.post(ev)
+                    if verb == "type" and own_hwnds:
+                        cur_fg = self._foreground_hwnd()
+                        if cur_fg in own_hwnds:
+                            return {
+                                "cmd_id": cmd_id,
+                                "ok": False,
+                                "at": time.monotonic() - self._clock_t0,
+                                "error": "focus_lost",
+                                "observed": {"via": "win32", "verb": verb, "posted": posted},
+                            }
+                    try:
+                        backend.post(ev, abort_check=self._abort_exec.is_set)
+                    except TypeError:
+                        backend.post(ev)
                     posted += 1
                 if verb == "drag":
                     try:
@@ -892,6 +975,10 @@ class FreefallWSClient:
                         self._emit("ripple", x=gx2, y=gy2, color="#1FA971")
                     except Exception:
                         pass
+                fg_after = self._foreground_hwnd()
+                front_exe = get_hwnd_exe(fg_after) if fg_after else None
+                if front_exe:
+                    self._send_envelope("client.state", {"frontmost_app": front_exe, "held": []})
                 return {
                     "cmd_id": cmd_id,
                     "ok": True,
@@ -901,7 +988,8 @@ class FreefallWSClient:
                         "mode": mode,
                         "verb": verb,
                         "posted": posted,
-                        "foreground_hwnd": fg_hwnd,
+                        "foreground_hwnd": fg_after or fg_hwnd,
+                        "frontmost_app": front_exe,
                     },
                 }
             except Exception as exc:
@@ -1003,13 +1091,21 @@ class FreefallWSClient:
                 for c in cmds
             )
             if needs_exec and sys.platform == "win32":
-                results = await asyncio.to_thread(self._run_commands_batch, cmds)
+                async def _dispatch_batch() -> None:
+                    results = await asyncio.to_thread(self._run_commands_batch, cmds)
+                    if results:
+                        for r in results:
+                            if not r.get("ok"):
+                                self._emit("cmd.failed", cmd_id=r.get("cmd_id"), error=str(r.get("error") or "failed"))
+                        self._send_envelope("computer.command.results", {"results": results})
+
+                asyncio.create_task(_dispatch_batch())
             else:
                 results = self._run_commands_batch(cmds)
-            if results:
-                for r in results:
-                    if not r.get("ok"):
-                        self._emit("cmd.failed", cmd_id=r.get("cmd_id"), error=str(r.get("error") or "failed"))
-                self._send_envelope("computer.command.results", {"results": results})
+                if results:
+                    for r in results:
+                        if not r.get("ok"):
+                            self._emit("cmd.failed", cmd_id=r.get("cmd_id"), error=str(r.get("error") or "failed"))
+                    self._send_envelope("computer.command.results", {"results": results})
 
         self._emit(etype, **data)

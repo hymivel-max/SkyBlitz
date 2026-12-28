@@ -1,6 +1,6 @@
-"""Freefall PySide6 dark-glassmorphic stylesheet, animated widgets, and Win32 helpers.
+"""SkyBlitz PySide6 dark-glassmorphic stylesheet, animated widgets, and Win32 helpers.
 
-Matches Freefall's ``Theme.swift`` / ``Palette`` design tokens and runs smoothly
+Matches SkyBlitz's ``Theme.swift`` / ``Palette`` design tokens and runs smoothly
 at 60 FPS with anti-aliased ``QPainter`` vector rendering.
 """
 
@@ -29,7 +29,7 @@ from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QWidget
 
 
 class QtPalette:
-    """Core Freefall color tokens matching ``Theme.swift``."""
+    """Core SkyBlitz color tokens matching ``Theme.swift``."""
 
     # Surfaces
     BG = "#0B0D12"
@@ -148,7 +148,7 @@ def create_app_icon() -> QIcon:
 
 
 def _build_teardrop_path(cx: float, cy: float, radius: float) -> QPainterPath:
-    """Construct Freefall's classic teardrop silhouette centered near ``(cx, cy)``."""
+    """Construct SkyBlitz's classic teardrop silhouette centered near ``(cx, cy)``."""
     top_y = cy - radius * 1.12
     bot_y = cy + radius * 0.96
     waist_y = cy + radius * 0.24
@@ -541,7 +541,7 @@ QMenu::item:selected {{
 
 
 class AnimatedDropWidget(QWidget):
-    """60 FPS anti-aliased Freefall teardrop mascot with state-driven animations."""
+    """60 FPS anti-aliased SkyBlitz teardrop mascot with state-driven animations."""
 
     def __init__(self, size: int = 44, parent: QWidget | None = None) -> None:
         super().__init__(parent)

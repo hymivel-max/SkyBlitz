@@ -1,4 +1,4 @@
-"""Freefall Windows Desktop GUI package (PySide6 60 FPS primary, Tkinter fallback)."""
+"""SkyBlitz Windows Desktop GUI package (PySide6 60 FPS primary, Tkinter fallback)."""
 
 from __future__ import annotations
 
@@ -22,7 +22,7 @@ def _use_qt() -> bool:
 
 
 def launch_gui() -> int:
-    """Launch Freefall's animated PySide6 Windows GUI (or Tkinter fallback)."""
+    """Launch SkyBlitz's animated PySide6 Windows GUI (or Tkinter fallback)."""
     if _use_qt():
         from .qt_app import launch_qt_gui
 

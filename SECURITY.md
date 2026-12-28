@@ -1,6 +1,6 @@
 # Security
 
-Freefall can see your screen and, in `--live` mode, control your mouse and keyboard. Treat it like any tool with those powers.
+SkyBlitz can see your screen and, in `--live` mode, control your mouse and keyboard. Treat it like any tool with those powers.
 
 ## Reporting a vulnerability
 
@@ -10,7 +10,7 @@ On the public repository, open the **Security** tab and click **Report a vulnera
 
 ## Official downloads and look-alikes
 
-The only official downloads are the release assets at https://github.com/walidboulanouar/freefall/releases and the install commands in the README. Other repos or sites that use the Freefall name are not maintained by us. Every release file is built in CI (`.github/workflows/release.yml`) and comes with `SHA256SUMS`, an SBOM and a signed build provenance attestation; the installers themselves are not code signed yet. Check a download against `SHA256SUMS` from the releases page before you install it (commands per platform: "Check a download" in the README), and report a look-alike repo or site in an issue.
+The only official downloads are the release assets at https://github.com/hymivel-max/SkyBlitz/releases and the install commands in the README. Other repos or sites that use the SkyBlitz name are not maintained by us. Every release file is built in CI (`.github/workflows/release.yml`) and comes with `SHA256SUMS`, an SBOM and a signed build provenance attestation; the installers themselves are not code signed yet. Check a download against `SHA256SUMS` from the releases page before you install it (commands per platform: "Check a download" in the README), and report a look-alike repo or site in an issue.
 
 ## What the project guarantees
 
@@ -26,6 +26,6 @@ The only official downloads are the release assets at https://github.com/walidbo
 ## What you should know
 
 - Screenshots of your screen are sent to the model provider you choose, and to the decision provider for risk and verification checks. Use a local server (`ollama:`, `lmstudio:`) if that is not acceptable.
-- `runs/*.jsonl` contains the prompts and model output. Typed text (a password, a card number, any value Freefall types) is never written to it, nor to `tasks.sqlite`, `brain.log` or the app's `history.json`: only its length and a kind, such as `[typed 12 chars: password]`. Your requests are kept as you wrote them (a task runs again from its title), so a password you put in a request stays in it. Keep the logs private all the same.
+- `runs/*.jsonl` contains the prompts and model output. Typed text (a password, a card number, any value SkyBlitz types) is never written to it, nor to `tasks.sqlite`, `brain.log` or the app's `history.json`: only its length and a kind, such as `[typed 12 chars: password]`. Your requests are kept as you wrote them (a task runs again from its title), so a password you put in a request stays in it. Keep the logs private all the same.
 - Password manager desktop apps: the Mac app and the Windows and Linux (X11) clients black out the visible part of their windows in every frame they send, by default: 1Password, Bitwarden, KeePassXC, KeePass, Dashlane, LastPass, Proton Pass and the system's password windows (Keychain Access and Passwords on macOS, Credential Manager on Windows, Passwords and Keys and KDE Wallet on Linux). To turn it off, clear Settings > Privacy > Hide password managers in the Mac app, or pass `--show-password-managers` to the Windows and Linux clients. Browser extension popups and web vaults are not covered, and neither is Linux Wayland. The command line (`freefall run`) on macOS leaves the same apps out of its ScreenCaptureKit capture; its `mss` fallback does not, and `--exclude-app <bundle id>` adds more apps.
-- Command line: grant Screen Recording, Accessibility and Input Monitoring only to the terminal you run it from. Mac app: grant Screen Recording, Accessibility and Microphone to Freefall itself (Input Monitoring only if macOS asks), not to a terminal.
+- Command line: grant Screen Recording, Accessibility and Input Monitoring only to the terminal you run it from. Mac app: grant Screen Recording, Accessibility and Microphone to SkyBlitz itself (Input Monitoring only if macOS asks), not to a terminal.

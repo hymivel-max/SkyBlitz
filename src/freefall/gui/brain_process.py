@@ -15,6 +15,7 @@ from typing import Callable
 
 from ..config import DEFAULT_KEY_ENVS, check_base_url
 from ..redact import redact
+from .non_display_manager import register_protected_pid, unregister_protected_pid
 from .storage import GuiSettings, KeyStore, build_provider_spec, get_provider_info
 
 CREATE_NO_WINDOW = 0x08000000 if sys.platform == "win32" else 0
@@ -233,6 +234,7 @@ class BrainProcess:
             self.port = chosen_port
             self.owner_token = owner_token
             self.provider_spec = spec
+        register_protected_pid(proc.pid)
 
         reader = threading.Thread(
             target=self._read_output,
@@ -280,6 +282,7 @@ class BrainProcess:
             except Exception:
                 pass
         code = proc.wait()
+        unregister_protected_pid(proc.pid)
         with self._lock:
             was_stopping = self._stopping
             if self._proc is proc:

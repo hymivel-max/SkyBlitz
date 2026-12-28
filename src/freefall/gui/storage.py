@@ -1,4 +1,4 @@
-"""Windows persistence and DPAPI-encrypted API key storage for Freefall GUI.
+"""Windows persistence and DPAPI-encrypted API key storage for SkyBlitz GUI.
 
 Data directory: ``%LOCALAPPDATA%\\Freefall\\`` on Windows (fallback ``~/.freefall/``),
 hardened with ``freefall.private_dir.ensure_private_dir``.
@@ -250,7 +250,7 @@ def get_provider_info(provider_id: str, catalog: list[ProviderInfo] | None = Non
 
 
 def build_provider_spec(provider_id: str, model: str, catalog: list[ProviderInfo] | None = None) -> str:
-    """Build Freefall's ``vendor:model`` spec string."""
+    """Build SkyBlitz's ``vendor:model`` spec string."""
     info = get_provider_info(provider_id, catalog)
     clean_model = (model or info.default_model).strip()
     if info.vendor == "fake":
@@ -430,7 +430,7 @@ def warm_provider_origin(
 # --------------------------------------------------------------- Paths & atomic IO
 
 def gui_data_dir() -> Path:
-    """Return the owner-private Freefall GUI storage directory."""
+    """Return the owner-private SkyBlitz GUI storage directory."""
     if sys.platform == "win32":
         local_app_data = os.environ.get("LOCALAPPDATA")
         if local_app_data:

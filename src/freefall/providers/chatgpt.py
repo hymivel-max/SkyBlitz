@@ -125,7 +125,7 @@ _V2_APPROVALS = {"item/commandExecution/requestApproval", "item/fileChange/reque
 
 SIGN_IN_HINT = "Run `codex login` in Terminal and choose Sign in with ChatGPT."
 INSTALL_HINT = (
-    "Freefall could not find a trusted Codex CLI. Install it yourself (see developers.openai.com/codex), "
+    "SkyBlitz could not find a trusted Codex CLI. Install it yourself (see developers.openai.com/codex), "
     "run `codex login`, or set codex_bin / FREEFALL_CODEX_BIN to its absolute path."
 )
 MODEL_NOT_ON_PLAN = re.compile(r"model_not_found|model is not supported|model[^.]{0,80}does not exist", re.I)
@@ -154,10 +154,10 @@ def codex_error(prefix: str, err: Any, model: str | None) -> str:
     out = f"{prefix}: {text[:300]}"
     if code == "model_not_found" or MODEL_NOT_ON_PLAN.search(raw):
         if model:
-            out += f' Freefall asked Codex for "{model[:80]}". Set the model to "default" so Codex picks one your ChatGPT plan includes.'
+            out += f' SkyBlitz asked Codex for "{model[:80]}". Set the model to "default" so Codex picks one your ChatGPT plan includes.'
         elif model == "":
             out += (
-                ' Freefall asked for no model, so Codex used the model in its own settings (the "model" line in'
+                ' SkyBlitz asked for no model, so Codex used the model in its own settings (the "model" line in'
                 " ~/.codex/config.toml). Remove that line or set a model your ChatGPT plan includes."
             )
         else:
@@ -238,13 +238,13 @@ def ownership_issue() -> str | None:
     if _windows():
         if winacl.current_user() is None:
             return (
-                "Freefall could not read this Windows account's identity, so it cannot check who owns "
+                "SkyBlitz could not read this Windows account's identity, so it cannot check who owns "
                 "the Codex CLI. Choose another provider."
             )
         return None
     if not hasattr(os, "getuid"):
         return (
-            "Freefall could not find a trusted Codex CLI because file ownership checks "
+            "SkyBlitz could not find a trusted Codex CLI because file ownership checks "
             "are unavailable on this platform. Choose another provider."
         )
     return None
@@ -678,7 +678,7 @@ def available_features(codex: str, run: Callable[..., Any] = _run) -> set[str]:
     return {line.split()[0] for line in r.stdout.splitlines() if line.strip()}
 
 
-MCP_LIST_FAILED = "could not list Codex MCP servers, so Freefall cannot turn them off"
+MCP_LIST_FAILED = "could not list Codex MCP servers, so SkyBlitz cannot turn them off"
 
 
 def mcp_server_names(codex: str, run: Callable[..., Any] = _run, flags: Sequence[str] = ()) -> list[str] | None:
@@ -710,7 +710,7 @@ def launch_argv(codex: str, run: Callable[..., Any] = _run) -> list[str]:
     missing = [f for f in REQUIRED_DISABLED if f not in features]
     if missing:
         raise ProviderError(
-            f"this Codex CLI cannot turn off {', '.join(missing)}, so Freefall will not run it. "
+            f"this Codex CLI cannot turn off {', '.join(missing)}, so SkyBlitz will not run it. "
             "Update Codex (`codex --version`) and try again."
         )
     flags = [x for f in DISABLE_FEATURES if f in features for x in ("--disable", f)]
@@ -721,7 +721,7 @@ def launch_argv(codex: str, run: Callable[..., Any] = _run) -> list[str]:
     for name in names:  # every server, also those already off: the override is what we can prove
         if not _BARE_KEY.match(name):
             raise ProviderError(
-                f"cannot turn off the Codex MCP server {name!r} for Freefall; rename or disable "
+                f"cannot turn off the Codex MCP server {name!r} for SkyBlitz; rename or disable "
                 "it in ~/.codex/config.toml"
             )
         argv += ["-c", f"mcp_servers.{name}.enabled=false"]
@@ -750,7 +750,7 @@ async def verify_no_mcp(client: "CodexClient", disabled: set[str]) -> None:
             page = await client.request("mcpServerStatus/list", params, timeout=30)
         except ProviderError as exc:
             raise ProviderError(
-                f"could not confirm that Codex MCP servers are off ({exc}), so Freefall will not use this Codex"
+                f"could not confirm that Codex MCP servers are off ({exc}), so SkyBlitz will not use this Codex"
             ) from exc
         data = page.get("data") if isinstance(page, dict) else None
         if not isinstance(data, list):
@@ -759,7 +759,7 @@ async def verify_no_mcp(client: "CodexClient", disabled: set[str]) -> None:
             name = server.get("name") if isinstance(server, dict) else None
             if name not in disabled or server.get("tools"):
                 raise ProviderError(
-                    f"the Codex MCP server {name!r} is still on, so Freefall will not use this Codex. "
+                    f"the Codex MCP server {name!r} is still on, so SkyBlitz will not use this Codex. "
                     "Disable it in ~/.codex/config.toml"
                 )
         cursor = page.get("nextCursor")
@@ -953,7 +953,7 @@ class CodexClient:
         await self.request(
             "initialize",
             {
-                "clientInfo": {"name": "freefall", "title": "Freefall", "version": __version__},
+                "clientInfo": {"name": "freefall", "title": "SkyBlitz", "version": __version__},
                 "capabilities": {"experimentalApi": True},  # needed for dynamicTools
             },
             timeout=30,
@@ -991,7 +991,7 @@ class CodexClient:
                 q.put_nowait(None)
 
     async def _refuse(self, msg: dict) -> None:
-        await self.reply(msg, error={"code": -32601, "message": "not supported by Freefall"})
+        await self.reply(msg, error={"code": -32601, "message": "not supported by SkyBlitz"})
 
     async def request(self, method: str, params: dict, timeout: float = 60) -> Any:
         if self.closed:
@@ -1285,7 +1285,7 @@ class ChatGPTProvider:
                                 "contentItems": [
                                     {
                                         "type": "inputText",
-                                        "text": f"Freefall received {len(lines)} line(s). Each one goes through its safety "
+                                        "text": f"SkyBlitz received {len(lines)} line(s). Each one goes through its safety "
                                         "gate; you will see the result in the next screenshot. End your turn now.",
                                     }
                                 ],
@@ -1299,14 +1299,14 @@ class ChatGPTProvider:
                         continue
                     await self._deny(client, msg)
                     raise ProviderError(
-                        f"Codex asked for {method or 'a tool'}, which Freefall does not allow; the step was stopped"
+                        f"Codex asked for {method or 'a tool'}, which SkyBlitz does not allow; the step was stopped"
                     )
                 if method == "item/started":
                     kind = (params.get("item") or {}).get("type")
                     tool = (params.get("item") or {}).get("tool")
                     if kind not in ALLOWED_ITEMS or (kind == "dynamicToolCall" and tool != TOOL_NAME):
                         raise ProviderError(
-                            f"Codex started a {kind} step, which Freefall does not allow; the step was stopped"
+                            f"Codex started a {kind} step, which SkyBlitz does not allow; the step was stopped"
                         )
                 elif method == "item/agentMessage/delta":
                     text.append(str(params.get("delta") or ""))

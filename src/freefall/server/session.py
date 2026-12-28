@@ -1105,7 +1105,7 @@ class Session:
                     self.drop_audio()
                     await self.audio_error(
                         f"Over {MAX_TALK_S} s. Say it in parts.",
-                        f"That push to talk ran past {MAX_TALK_S} s, the most Freefall transcribes at a "
+                        f"That push to talk ran past {MAX_TALK_S} s, the most SkyBlitz transcribes at a "
                         "time. Nothing was sent. Say it in shorter parts, or type it.",
                     )
                     return
@@ -2116,7 +2116,7 @@ class Session:
         front = None
         while loop.time() < end and not b.killswitch.stopped:
             front = self.front_after_open()
-            if front is not None and front.strip().casefold() != "freefall":
+            if front is not None and front.strip().casefold() not in ("freefall", "skyblitz"):
                 if await b.screen_moved():
                     return None
             await asyncio.sleep(0.05)
@@ -2348,7 +2348,7 @@ class Session:
                     raise instant.InstantError(f"Nothing was done: the app stopped sending the screen ({why}).")
                 frame = self.ring.newest() or await self.ring.wait_first()
                 if frame is None:
-                    raise instant.InstantError("No screen frame yet: Freefall needs Screen Recording to act.")
+                    raise instant.InstantError("No screen frame yet: SkyBlitz needs Screen Recording to act.")
                 point = await self.pointer_px(frame) if intent.kind in ("click", "scroll", "repeat") else None
                 lines = instant.plan(intent, frame.width, frame.height, point)
                 await self.publish_tasks()

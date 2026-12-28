@@ -24,6 +24,19 @@ def discard_typeahead(stream=None) -> None:
     if stream is None or not stream.isatty():
         return
     if sys.platform == "win32":
+        import ctypes
+        from ctypes import wintypes
+
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        STD_INPUT_HANDLE = -10
+        kernel32.GetStdHandle.argtypes = [wintypes.DWORD]
+        kernel32.GetStdHandle.restype = wintypes.HANDLE
+        kernel32.FlushConsoleInputBuffer.argtypes = [wintypes.HANDLE]
+        kernel32.FlushConsoleInputBuffer.restype = wintypes.BOOL
+        handle = kernel32.GetStdHandle(STD_INPUT_HANDLE)
+        INVALID_HANDLE_VALUE = wintypes.HANDLE(-1).value
+        if handle and handle != INVALID_HANDLE_VALUE and kernel32.FlushConsoleInputBuffer(handle):
+            return
         import msvcrt
 
         for _ in range(_MAX_DRAIN):

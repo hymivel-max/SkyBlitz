@@ -1,4 +1,4 @@
-"""Win32 ctypes helpers for Freefall's overlay windows.
+"""Win32 ctypes helpers for SkyBlitz's overlay windows.
 
 All Win32 calls are safely guarded by ``sys.platform == "win32"`` so this
 module can be imported cleanly on macOS, Linux, and headless test runners.

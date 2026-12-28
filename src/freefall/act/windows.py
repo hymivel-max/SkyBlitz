@@ -235,7 +235,7 @@ class WindowsBackend:
             flags |= KEYEVENTF_EXTENDEDKEY
         return [_key_input(vk=vk, scan=scan, flags=flags)]
 
-    def post(self, e: OSEvent) -> None:
+    def post(self, e: OSEvent, abort_check: Any = None) -> None:
         if e.kind == "sleep":
             time.sleep(e.ms / 1000.0)
             return
@@ -273,10 +273,22 @@ class WindowsBackend:
             # the Windows client since public #939): one burst of KEYEVENTF_UNICODE
             # records dropped and repeated characters in Windows 11 Notepad while
             # SendInput accepted every record. A surrogate pair stays in one call.
+            # Release logically stuck modifiers before typing Unicode so Ctrl/Alt/Win
+            # cannot swallow keystrokes or fire unintended shortcuts.
+            try:
+                from .win_window_ops import release_stuck_modifiers
+
+                release_stuck_modifiers()
+            except Exception:
+                pass
             text = (e.text or "").replace("\r\n", "\n")
             for n, ch in enumerate(text):
+                if abort_check is not None and abort_check():
+                    break
                 if n:
                     time.sleep(TYPE_GAP_S)
+                    if abort_check is not None and abort_check():
+                        break
                 inputs = []
                 vk = VK_NAMES["return"] if ch in ("\n", "\r") else VK_NAMES["tab"] if ch == "\t" else None
                 if vk is not None:

@@ -1,4 +1,4 @@
-"""Sleek 60 FPS animated PySide6 Freefall Windows Desktop App.
+"""Sleek 60 FPS animated PySide6 SkyBlitz Windows Desktop App.
 
 Provides:
 - ``QtFreefallApp``: Main glassmorphic dark-first ``QMainWindow`` with 60 FPS
@@ -25,6 +25,9 @@ import time
 from dataclasses import dataclass
 from typing import Any, Callable
 from urllib.parse import urlsplit
+
+from .non_display_manager import BackgroundSnapshot, NonDisplayResult, get_non_display_manager
+from .skyblitz_cursor import CursorEvent, get_cursor
 
 from PySide6.QtCore import (
     QEasingCurve,
@@ -252,9 +255,39 @@ QPushButton[modeSeg="true"][selected="true"] {{
     background-color: {Palette.CANOPY};
     color: #FFFFFF;
 }}
-QPushButton#TurboBtn, QPushButton#LiveBtn, QPushButton#VoiceBtn {{
+QPushButton#TurboBtn, QPushButton#LiveBtn, QPushButton#VoiceBtn, QPushButton#CursorBtn, QPushButton#NonDisplayBtn {{
     border-radius: 11px;
     padding: 5px 12px;
+}}
+QPushButton#NonDisplayBtn[active="true"] {{
+    background-color: {Palette.SKY_SOFT};
+    color: {Palette.SKY};
+    border: 1px solid {Palette.SKY};
+    font-weight: 700;
+}}
+QPushButton#CursorBtn[active="true"] {{
+    background-color: {Palette.LANDED_SOFT};
+    color: {Palette.LANDED};
+    border: 1px solid {Palette.LANDED};
+    font-weight: 700;
+}}
+QFrame#CursorPadCard {{
+    background-color: {Palette.SURFACE};
+    border: 1px solid {Palette.BORDER};
+    border-radius: 12px;
+}}
+QPushButton[cursorPadBtn="true"] {{
+    background-color: {Palette.SURFACE_ELEV};
+    color: {Palette.INK};
+    border: 1px solid {Palette.BORDER};
+    border-radius: 8px;
+    padding: 4px 10px;
+    font-size: 11px;
+    font-weight: 600;
+}}
+QPushButton[cursorPadBtn="true"]:hover {{
+    background-color: {Palette.SURFACE_HOVER};
+    border-color: {Palette.SKY};
 }}
 QPushButton#VoiceBtn[active="true"] {{
     background-color: {Palette.LANDED_SOFT};
@@ -752,10 +785,10 @@ class QtSettingsDialog(QDialog):
         )
         self._confirm_risky_chk = QCheckBox("Confirm risky actions before executing")
         self._overlay_chk = QCheckBox("Show floating Drop overlay pill on desktop (Overlay ON/OFF)")
-        self._exclude_cap_chk = QCheckBox("Hide Freefall windows from screen capture (WDA_EXCLUDEFROMCAPTURE)")
+        self._exclude_cap_chk = QCheckBox("Hide SkyBlitz windows from screen capture (WDA_EXCLUDEFROMCAPTURE)")
         self._live_chk = QCheckBox("Enable Live streaming mode by default")
         self._speak_chk = QCheckBox("🔊 Speak agent replies aloud (real Gemini Live voice + Windows TTS)")
-        self._auto_start_chk = QCheckBox("Automatically start local Freefall brain on launch")
+        self._auto_start_chk = QCheckBox("Automatically start local SkyBlitz brain on launch")
         self._hotkey_chk = QCheckBox("Enable global toggle hotkey")
 
         checks = (
@@ -966,7 +999,7 @@ class QtSettingsDialog(QDialog):
 # --------------------------------------------------------------- Main Application
 
 class QtFreefallApp(QMainWindow):
-    """60 FPS animated PySide6 Freefall Windows Desktop Application."""
+    """60 FPS animated PySide6 SkyBlitz Windows Desktop Application."""
 
     _hotkeyTriggered = Signal()
 
@@ -1039,9 +1072,20 @@ class QtFreefallApp(QMainWindow):
             confirm_risky=False if self.settings.turbo_mode else self.settings.confirm_risky,
             speak_replies=self.settings.speak_replies,
         )
+        from .fast_actions import set_gui_window_context
+
         self.tts = WindowsTTS()
         self.tts.set_enabled(self.settings.speak_replies)
-        self.screen_capture = OptionalScreenCapture(on_frame=self.ws.send_frame, fps=1.0)
+        self.screen_capture = OptionalScreenCapture(on_frame=self.ws.send_frame, fps=3.5)
+
+        def _own_hwnds() -> tuple[int, ...]:
+            try:
+                return (int(self.winId()),)
+            except Exception:
+                return ()
+
+        set_gui_window_context(own_hwnds_fn=_own_hwnds, target_hwnd_fn=lambda: self._saved_target_hwnd)
+        self.ws.set_window_context(own_hwnds_fn=_own_hwnds, target_hwnd_fn=lambda: self._saved_target_hwnd)
         self.mic_capture = OptionalMicCapture(
             on_chunk=self._on_mic_chunk,
             on_error=lambda msg: self._events.put(GuiEvent("mic.error", {"message": msg})),
@@ -1052,9 +1096,19 @@ class QtFreefallApp(QMainWindow):
             combo=self.settings.hotkey_combo,
         )
 
+        # Independent SkyBlitz Cursor & Headless Non-Display Manager
+        self.cursor = get_cursor()
+        self._cursor_pad_visible = False
+        self._cursor_unsub: Callable[[], None] | None = None
+        self.non_display = get_non_display_manager()
+        self._non_display_unsub: Callable[[], None] | None = None
+        self._bg_snapshot: BackgroundSnapshot | None = None
+
         # Build UI & floating overlay & tray icon
         self._build_ui()
         self.overlay = self._create_overlay()
+        self._cursor_unsub = self.cursor.subscribe(self._on_cursor_event)
+        self._non_display_unsub = self.non_display.subscribe(self._on_non_display_event)
         self._setup_tray()
 
         if self.settings.overlay_enabled:
@@ -1258,6 +1312,20 @@ class QtFreefallApp(QMainWindow):
         self._live_btn.clicked.connect(self._toggle_live)
         mode_row.addWidget(self._live_btn)
 
+        self._cursor_btn = QPushButton("🎯 Cursor: OFF")
+        self._cursor_btn.setObjectName("CursorBtn")
+        self._cursor_btn.setProperty("active", False)
+        self._cursor_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._cursor_btn.clicked.connect(self._toggle_cursor_pad)
+        mode_row.addWidget(self._cursor_btn)
+
+        self._non_display_btn = QPushButton("🫥 Non-Display: OFF")
+        self._non_display_btn.setObjectName("NonDisplayBtn")
+        self._non_display_btn.setProperty("active", False)
+        self._non_display_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._non_display_btn.clicked.connect(self._toggle_non_display)
+        mode_row.addWidget(self._non_display_btn)
+
         outer.addLayout(mode_row)
         self._refresh_mode_bar()
 
@@ -1298,6 +1366,11 @@ class QtFreefallApp(QMainWindow):
         self._confirm_anim.finished.connect(self._on_confirm_anim_finished)
         outer.addWidget(self._confirm_card)
 
+        # 5b. Collapsible Independent SkyBlitz Cursor Control Pad
+        self._cursor_pad = self._build_cursor_pad()
+        self._cursor_pad.setVisible(False)
+        outer.addWidget(self._cursor_pad)
+
         # 6. Tabbed Workspace: Now & Queue | Live Feed | History
         self._tabs = QTabWidget()
         outer.addWidget(self._tabs, 1)
@@ -1305,6 +1378,7 @@ class QtFreefallApp(QMainWindow):
         self._build_now_tab()
         self._build_feed_tab()
         self._build_history_tab()
+        self._build_bg_manager_tab()
 
     def _build_now_tab(self) -> None:
         tab = QWidget()
@@ -1457,6 +1531,63 @@ class QtFreefallApp(QMainWindow):
         self._render_history()
         self._tabs.addTab(tab, "History")
 
+    def _build_bg_manager_tab(self) -> None:
+        tab = QWidget()
+        lay = QVBoxLayout(tab)
+        lay.setContentsMargins(14, 12, 14, 12)
+        lay.setSpacing(8)
+
+        hdr = QHBoxLayout()
+        hdr.setSpacing(8)
+        self._bg_summary_lbl = QLabel("Headless Non-Display Manager · Self-Protection 🔒 Active")
+        self._bg_summary_lbl.setStyleSheet(f"color: {Palette.SKY}; font-size: 12px; font-weight: 700;")
+        hdr.addWidget(self._bg_summary_lbl, 1)
+
+        self._bg_refresh_btn = QPushButton("🔄 Refresh")
+        self._bg_refresh_btn.setProperty("cursorPadBtn", True)
+        self._bg_refresh_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._bg_refresh_btn.clicked.connect(self._refresh_bg_snapshot_async)
+        hdr.addWidget(self._bg_refresh_btn)
+
+        self._bg_taskmgr_btn = QPushButton("📋 TaskMgr (Bg)")
+        self._bg_taskmgr_btn.setProperty("cursorPadBtn", True)
+        self._bg_taskmgr_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._bg_taskmgr_btn.clicked.connect(lambda: self._run_bg_action("launch", "task manager", False))
+        hdr.addWidget(self._bg_taskmgr_btn)
+        lay.addLayout(hdr)
+
+        bar = QHBoxLayout()
+        bar.setSpacing(6)
+        self._bg_app_input = QLineEdit()
+        self._bg_app_input.setPlaceholderText("App name (notepad, calc, chrome, vscode, taskmgr) or filter…")
+        self._bg_app_input.textChanged.connect(lambda _t: self._render_bg_snapshot(self._bg_snapshot))
+        bar.addWidget(self._bg_app_input, 1)
+
+        self._bg_launch_btn = QPushButton("▶ Open in Bg")
+        self._bg_launch_btn.setProperty("cursorPadBtn", True)
+        self._bg_launch_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._bg_launch_btn.clicked.connect(self._bg_launch_from_input)
+        bar.addWidget(self._bg_launch_btn)
+
+        self._bg_stop_btn = QPushButton("⏹ Stop App")
+        self._bg_stop_btn.setProperty("cursorPadBtn", True)
+        self._bg_stop_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._bg_stop_btn.clicked.connect(self._bg_stop_from_input)
+        bar.addWidget(self._bg_stop_btn)
+        lay.addLayout(bar)
+
+        self._bg_scroll = QScrollArea()
+        self._bg_scroll.setWidgetResizable(True)
+        self._bg_container = QWidget()
+        self._bg_layout = QVBoxLayout(self._bg_container)
+        self._bg_layout.setContentsMargins(0, 0, 0, 0)
+        self._bg_layout.setSpacing(5)
+        self._bg_scroll.setWidget(self._bg_container)
+        lay.addWidget(self._bg_scroll, 1)
+
+        self._render_bg_snapshot(None)
+        self._tabs.addTab(tab, "🫥 Bg Manager")
+
     # ----------------------------------------------------------- Tray & Window Lifecycle
 
     def _setup_tray(self) -> None:
@@ -1507,7 +1638,14 @@ class QtFreefallApp(QMainWindow):
             app.quit()
 
     def hide_to_tray(self) -> None:
-        self._saved_target_hwnd = get_foreground_hwnd()
+        cur = get_foreground_hwnd()
+        if cur:
+            try:
+                own_hwnd = int(self.winId())
+            except Exception:
+                own_hwnd = None
+            if own_hwnd is None or cur != own_hwnd:
+                self._saved_target_hwnd = cur
         self.hide()
 
     def showEvent(self, event: Any) -> None:
@@ -1620,6 +1758,20 @@ class QtFreefallApp(QMainWindow):
             self._voice_btn.setProperty("active", voice_on)
             self._voice_btn.style().unpolish(self._voice_btn)
             self._voice_btn.style().polish(self._voice_btn)
+
+        if hasattr(self, "_cursor_btn"):
+            cur_on = bool(self._cursor_pad_visible)
+            self._cursor_btn.setText("🎯 Cursor: ON" if cur_on else "🎯 Cursor: OFF")
+            self._cursor_btn.setProperty("active", cur_on)
+            self._cursor_btn.style().unpolish(self._cursor_btn)
+            self._cursor_btn.style().polish(self._cursor_btn)
+
+        if hasattr(self, "_non_display_btn"):
+            nd_on = bool(self.non_display.enabled)
+            self._non_display_btn.setText("🫥 Non-Display: ON" if nd_on else "🫥 Non-Display: OFF")
+            self._non_display_btn.setProperty("active", nd_on)
+            self._non_display_btn.style().unpolish(self._non_display_btn)
+            self._non_display_btn.style().polish(self._non_display_btn)
 
     def _set_state(self, state: str, detail: str = "") -> None:
         self._state = state
@@ -1943,11 +2095,16 @@ class QtFreefallApp(QMainWindow):
 
     def _maybe_run_live_fast_action(self, text: str) -> None:
         """Ultra-fast <30 ms bypass for spoken Live commands like 'Open Notepad'."""
+        if self.settings.mode in ("dry-run", "guide"):
+            return
         clean = text.strip().rstrip(".!?")
         if not clean or not _match_fast(clean):
             return
         norm_key = clean.casefold()
         now = time.monotonic()
+        # Prune stale dedupe entries so dict never grows unbounded
+        if len(self._live_fast_recent) > 64:
+            self._live_fast_recent = {k: v for k, v in self._live_fast_recent.items() if now - v < 15.0}
         if now - self._live_fast_recent.get(norm_key, 0.0) < 5.0:
             return
         self._live_fast_recent[norm_key] = now
@@ -2036,6 +2193,243 @@ class QtFreefallApp(QMainWindow):
 
     def toggle_live(self) -> None:
         self._toggle_live()
+
+    def _build_cursor_pad(self) -> QFrame:
+        pad = QFrame()
+        pad.setObjectName("CursorPadCard")
+        lay = QVBoxLayout(pad)
+        lay.setContentsMargins(10, 8, 10, 8)
+        lay.setSpacing(6)
+
+        hdr = QHBoxLayout()
+        hdr.setSpacing(8)
+        title = QLabel("🎯 Independent SkyBlitz Cursor")
+        title.setStyleSheet(f"color: {Palette.LANDED}; font-size: 12px; font-weight: 700;")
+        hdr.addWidget(title)
+
+        cx, cy = self.cursor.position()
+        self._cursor_pos_lbl = QLabel(f"X: {int(round(cx))}  Y: {int(round(cy))}")
+        self._cursor_pos_lbl.setFont(QFont("Cascadia Mono", 9))
+        self._cursor_pos_lbl.setStyleSheet(f"color: {Palette.INK2};")
+        hdr.addWidget(self._cursor_pos_lbl)
+        hdr.addStretch(1)
+
+        self._cursor_center_btn = QPushButton("Center")
+        self._cursor_center_btn.setProperty("cursorPadBtn", True)
+        self._cursor_center_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._cursor_center_btn.clicked.connect(lambda: self._run_cursor_op("center"))
+        hdr.addWidget(self._cursor_center_btn)
+        lay.addLayout(hdr)
+
+        ctrl = QHBoxLayout()
+        ctrl.setSpacing(6)
+
+        step = self.cursor.step_px
+        self._cursor_left_btn = QPushButton("← Left")
+        self._cursor_up_btn = QPushButton("↑ Up")
+        self._cursor_down_btn = QPushButton("↓ Down")
+        self._cursor_right_btn = QPushButton("→ Right")
+        self._cursor_click_btn = QPushButton("Click")
+        self._cursor_rclick_btn = QPushButton("Right Click")
+        self._cursor_dclick_btn = QPushButton("Double Click")
+        self._cursor_scroll_up_btn = QPushButton("Scroll ↑")
+        self._cursor_scroll_dn_btn = QPushButton("Scroll ↓")
+
+        specs = [
+            (self._cursor_left_btn, lambda: self._run_cursor_op("move_by", -step, 0)),
+            (self._cursor_up_btn, lambda: self._run_cursor_op("move_by", 0, -step)),
+            (self._cursor_down_btn, lambda: self._run_cursor_op("move_by", 0, step)),
+            (self._cursor_right_btn, lambda: self._run_cursor_op("move_by", step, 0)),
+            (self._cursor_click_btn, lambda: self._run_cursor_op("click")),
+            (self._cursor_rclick_btn, lambda: self._run_cursor_op("right_click")),
+            (self._cursor_dclick_btn, lambda: self._run_cursor_op("double_click")),
+            (self._cursor_scroll_up_btn, lambda: self._run_cursor_op("scroll", "up")),
+            (self._cursor_scroll_dn_btn, lambda: self._run_cursor_op("scroll", "down")),
+        ]
+        for btn, fn in specs:
+            btn.setProperty("cursorPadBtn", True)
+            btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            btn.clicked.connect(fn)
+            ctrl.addWidget(btn)
+        ctrl.addStretch(1)
+        lay.addLayout(ctrl)
+        return pad
+
+    def _toggle_cursor_pad(self) -> None:
+        self._cursor_pad_visible = not self._cursor_pad_visible
+        self._cursor_pad.setVisible(self._cursor_pad_visible)
+        self.cursor.set_enabled(self._cursor_pad_visible)
+        self._refresh_mode_bar()
+        if hasattr(self, "overlay") and self.overlay is not None:
+            try:
+                _call_optional(self.overlay, ("set_cursor_mode",), self._cursor_pad_visible)
+                if self._cursor_pad_visible and self.settings.overlay_enabled:
+                    cx, cy = self.cursor.position()
+                    _call_optional(self.overlay, ("set_target",), cx, cy, label="Cursor")
+            except Exception:
+                pass
+        self._append_step(
+            "🎯 SkyBlitz independent cursor pad ON"
+            if self._cursor_pad_visible
+            else "🎯 SkyBlitz cursor pad minimized"
+        )
+
+    def _run_cursor_op(self, op: str, *args: Any) -> None:
+        def _exec() -> None:
+            if op == "center":
+                self.cursor.center()
+            elif op == "move_by":
+                self.cursor.move_by(float(args[0]), float(args[1]))
+            elif op == "move_to":
+                self.cursor.move_to(float(args[0]), float(args[1]))
+            elif op == "click":
+                self.cursor.click()
+            elif op == "right_click":
+                self.cursor.right_click()
+            elif op == "double_click":
+                self.cursor.double_click()
+            elif op == "scroll":
+                self.cursor.scroll_direction(str(args[0]))
+
+        self._task_pool.submit(_exec)
+
+    def _on_cursor_event(self, ev: CursorEvent) -> None:
+        self._events.put(
+            GuiEvent(
+                "cursor.event",
+                {
+                    "action": ev.action,
+                    "x": ev.x,
+                    "y": ev.y,
+                    "label": ev.label,
+                    "ok": ev.ok,
+                    "detail": ev.detail,
+                },
+            )
+        )
+
+    def _on_non_display_event(self, kind: str, payload: dict[str, Any]) -> None:
+        self._events.put(GuiEvent("bg.event", {"kind": kind, **payload}))
+
+    def _toggle_non_display(self) -> None:
+        enabled = not self.non_display.enabled
+        self.non_display.set_enabled(enabled)
+        self._refresh_mode_bar()
+        if enabled:
+            try:
+                self.screen_capture.stop()
+            except Exception:
+                pass
+            if self.settings.mode != "background":
+                self._select_mode("background")
+            if hasattr(self, "_tabs"):
+                self._tabs.setCurrentIndex(3)
+            self._refresh_bg_snapshot_async()
+            self._append_step("🫥 Non-Display Background Manager ON (display capture paused, self-protection 🔒 active)")
+        else:
+            self._append_step("🫥 Non-Display Background Manager OFF")
+
+    def _refresh_bg_snapshot_async(self) -> None:
+        def _work() -> None:
+            snap = self.non_display.snapshot()
+            self._events.put(GuiEvent("bg.snapshot", {"snapshot": snap}))
+
+        self._task_pool.submit(_work)
+
+    def _run_bg_action(self, op: str, target: str, hidden: bool = False) -> None:
+        clean = (target or "").strip()
+        if not clean:
+            return
+
+        def _work() -> None:
+            if op == "launch":
+                res = self.non_display.launch_background(clean, hidden=hidden)
+            elif op == "stop":
+                res = self.non_display.stop_app(clean)
+            elif op == "minimize":
+                res = self.non_display.window_action(clean, "minimize")
+            else:
+                res = self.non_display.status()
+            snap = self.non_display.snapshot()
+            self._events.put(GuiEvent("bg.action", {"result": res, "snapshot": snap}))
+
+        self._task_pool.submit(_work)
+
+    def _bg_launch_from_input(self) -> None:
+        target = self._bg_app_input.text().strip() if hasattr(self, "_bg_app_input") else ""
+        if target:
+            self._run_bg_action("launch", target, False)
+
+    def _bg_stop_from_input(self) -> None:
+        target = self._bg_app_input.text().strip() if hasattr(self, "_bg_app_input") else ""
+        if target:
+            self._run_bg_action("stop", target, False)
+
+    def _render_bg_snapshot(self, snap: BackgroundSnapshot | None) -> None:
+        if not hasattr(self, "_bg_layout"):
+            return
+        self._bg_snapshot = snap
+        self._clear_layout(self._bg_layout)
+        if snap is None:
+            lbl = QLabel("Click 🔄 Refresh or toggle 🫥 Non-Display: ON to inspect background apps & counts headlessly.")
+            lbl.setStyleSheet(f"color: {Palette.INK3}; font-size: 12px; padding: 14px 8px;")
+            self._bg_layout.addWidget(lbl)
+            self._bg_layout.addStretch(1)
+            return
+
+        self._bg_summary_lbl.setText(
+            f"Processes: {snap.total_processes} · Apps: {snap.total_apps} · Windows: {snap.total_windows} · Protected: {snap.protected_count} 🔒"
+        )
+        query = self._bg_app_input.text().strip().casefold() if hasattr(self, "_bg_app_input") else ""
+        apps = [
+            a
+            for a in snap.apps
+            if not query or query in a.exe.casefold() or query in a.display_name.casefold() or any(query in t.casefold() for t in a.titles)
+        ]
+
+        for grp in apps[:60]:
+            row = QFrame()
+            row.setObjectName("HistoryRowCard")
+            rl = QHBoxLayout(row)
+            rl.setContentsMargins(10, 6, 10, 6)
+            rl.setSpacing(8)
+
+            name_lbl = QLabel(f"{grp.display_name} ({grp.exe})")
+            name_lbl.setStyleSheet(f"color: {Palette.INK}; font-size: 12px; font-weight: 600;")
+            rl.addWidget(name_lbl, 1)
+
+            cnt_lbl = QLabel(f"×{grp.count}")
+            cnt_lbl.setFixedWidth(42)
+            cnt_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            cnt_lbl.setFont(QFont("Cascadia Mono", 9))
+            cnt_lbl.setStyleSheet(
+                f"background: {Palette.SURFACE_ELEV}; color: {Palette.SKY}; border-radius: 6px; padding: 2px 6px; font-weight: 700;"
+            )
+            rl.addWidget(cnt_lbl)
+
+            win_lbl = QLabel(f"{grp.visible_windows}w · {grp.memory_mb:.0f} MB")
+            win_lbl.setFixedWidth(96)
+            win_lbl.setFont(QFont("Cascadia Mono", 8))
+            win_lbl.setStyleSheet(f"color: {Palette.INK3};")
+            rl.addWidget(win_lbl)
+
+            if grp.protected:
+                lock_lbl = QLabel("🔒 Protected")
+                lock_lbl.setFixedWidth(84)
+                lock_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+                lock_lbl.setStyleSheet(
+                    f"background: {Palette.LANDED_SOFT}; color: {Palette.LANDED}; border-radius: 6px; padding: 3px 6px; font-size: 10px; font-weight: 700;"
+                )
+                rl.addWidget(lock_lbl)
+            else:
+                stop_btn = QPushButton("Stop")
+                stop_btn.setProperty("cursorPadBtn", True)
+                stop_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+                stop_btn.clicked.connect(lambda _chk=False, exe=grp.exe: self._run_bg_action("stop", exe))
+                rl.addWidget(stop_btn)
+
+            self._bg_layout.addWidget(row)
+        self._bg_layout.addStretch(1)
 
     def _toggle_overlay(self) -> None:
         self.settings.overlay_enabled = not self.settings.overlay_enabled
@@ -2457,6 +2851,59 @@ class QtFreefallApp(QMainWindow):
                 self._set_state("connecting", f"Connecting to {self.brain.port}…")
             else:
                 self._set_state("offline", "Disconnected (retrying…)" if not err else "Offline")
+        elif k == "cursor.event":
+            action = str(p.get("action") or "")
+            x = p.get("x")
+            y = p.get("y")
+            label = str(p.get("label") or "")
+            ok = bool(p.get("ok", True))
+            if isinstance(x, (int, float)) and isinstance(y, (int, float)):
+                if hasattr(self, "_cursor_pos_lbl"):
+                    self._cursor_pos_lbl.setText(f"X: {int(round(x))}  Y: {int(round(y))}")
+                if self.overlay is not None:
+                    try:
+                        _call_optional(self.overlay, ("set_target",), float(x), float(y), label=label or "Cursor")
+                        if action in ("click", "right_click", "double_click", "scroll"):
+                            color_map = {
+                                "click": Palette.LANDED,
+                                "right_click": Palette.HOLD,
+                                "double_click": Palette.CANOPY,
+                                "scroll": Palette.SKY,
+                            }
+                            _call_optional(
+                                self.overlay,
+                                ("add_ripple",),
+                                float(x),
+                                float(y),
+                                color=color_map.get(action, Palette.SKY),
+                            )
+                    except Exception:
+                        pass
+            if action != "toggle":
+                self._append_step(
+                    f"cmd [cursor]: {label or action}" + ("" if ok else f" ({p.get('detail') or 'failed'})"),
+                    kind="cmd" if ok else "error",
+                )
+        elif k == "bg.snapshot":
+            snap = p.get("snapshot")
+            if isinstance(snap, BackgroundSnapshot):
+                self._render_bg_snapshot(snap)
+        elif k == "bg.action":
+            res = p.get("result")
+            snap = p.get("snapshot")
+            if isinstance(snap, BackgroundSnapshot):
+                self._render_bg_snapshot(snap)
+            if isinstance(res, NonDisplayResult):
+                self._append_step(
+                    f"🫥 [bg]: {res.summary}",
+                    kind="instant" if res.ok else ("info" if res.protected else "error"),
+                )
+                if res.ok:
+                    self._show_answer(f"{res.summary}\n{res.detail}".strip())
+                elif res.protected:
+                    self._show_error(res.summary)
+        elif k == "bg.event":
+            pass
         elif k == "provider.warmed":
             ms = p.get("ms")
             if isinstance(ms, (int, float)) and self._last_latency_ms is None:
@@ -2687,7 +3134,7 @@ class QtFreefallApp(QMainWindow):
                     f"live [{role}]: {text}",
                     kind="live_user" if role == "user" else "live_agent",
                 )
-                if role == "user":
+                if role == "user" and p.get("final", True):
                     self._maybe_run_live_fast_action(text)
                 elif role == "agent":
                     self._show_answer(text)
@@ -2768,6 +3215,18 @@ class QtFreefallApp(QMainWindow):
         except Exception:
             pass
         try:
+            if getattr(self, "_cursor_unsub", None) is not None:
+                self._cursor_unsub()
+                self._cursor_unsub = None
+        except Exception:
+            pass
+        try:
+            if getattr(self, "_non_display_unsub", None) is not None:
+                self._non_display_unsub()
+                self._non_display_unsub = None
+        except Exception:
+            pass
+        try:
             self._task_pool.shutdown(wait=False, cancel_futures=True)
         except Exception:
             pass
@@ -2797,7 +3256,7 @@ class QtFreefallApp(QMainWindow):
 # --------------------------------------------------------------- Entry Points
 
 def launch_qt_gui() -> int:
-    """Enable Win32 DPI awareness, construct ``QApplication``, and run Freefall."""
+    """Enable Win32 DPI awareness, construct ``QApplication``, and run SkyBlitz."""
     app = QApplication.instance()
     if app is None:
         try:

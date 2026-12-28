@@ -1060,10 +1060,11 @@ class LiveAgent:
                         "done": done,
                         "error": "busy: another action is running (task stop to cancel it)",
                     }
-                for line in batch:
+                for idx, line in enumerate(batch):
                     if self.closed:
                         return {"ok": False, "done": done, "error": "stopped: Live is off"}
-                    resolved, err = await self._resolve_line(line.strip())
+                    raw_line = line.strip()
+                    resolved, err = await self._resolve_line(raw_line)
                     if err:
                         return {"ok": False, "done": done, "error": err}
                     out = await self.s.live_act([resolved])
@@ -1074,6 +1075,13 @@ class LiveAgent:
                         if act_denied(status):
                             self.denials += 1
                         return {"ok": False, "done": done, "error": status}
+                    # Give newly opened/clicked targets a bounded settle window before a
+                    # subsequent type/press in the same batch so focus can switch reliably.
+                    if idx + 1 < len(batch):
+                        next_low = batch[idx + 1].strip().lower()
+                        cur_low = resolved.strip().lower()
+                        if cur_low.startswith(("open ", "click ", "double ", "press ")) and next_low.startswith(("type ", "press ")):
+                            await asyncio.sleep(0.22)
         return {"ok": True, "done": done}
 
     async def tool_draw(self, lines: list[str] | str = ()) -> dict:

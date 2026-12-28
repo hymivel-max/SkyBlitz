@@ -26,6 +26,23 @@ from urllib.parse import quote_plus
 
 from .._win32 import OUR_TAG
 from ..open_links import FILE_LIKE_TLDS, MAX_LINK_CHARS, instant_link, link_error
+from .compound_planner import execute_compound_plan, match_compound_plan
+from .non_display_manager import execute_non_display_action, get_non_display_manager, parse_non_display_command
+from .skyblitz_cursor import execute_cursor_action, parse_cursor_command
+
+_OWN_HWNDS_FN: Any = None
+_TARGET_HWND_FN: Any = None
+
+
+def set_gui_window_context(
+    *,
+    own_hwnds_fn: Any = None,
+    target_hwnd_fn: Any = None,
+) -> None:
+    """Register GUI window providers so fast actions never type into SkyBlitz."""
+    global _OWN_HWNDS_FN, _TARGET_HWND_FN
+    _OWN_HWNDS_FN = own_hwnds_fn
+    _TARGET_HWND_FN = target_hwnd_fn
 
 CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
 CREATE_NEW_CONSOLE = getattr(subprocess, "CREATE_NEW_CONSOLE", 0x00000010)
@@ -344,7 +361,7 @@ _TRAILING_FILLER_RE = re.compile(
     re.I,
 )
 _CLOSE_RE = re.compile(
-    r"^(?:close|quit|exit|shut\s+down|kill)\s+(?:the\s+|all\s+|every\s+){0,3}(.+?)(?:\s+(?:app|window|windows|program|process))?$",
+    r"^(?:close|quit|exit|shut\s+down|kill|end\s+task|end|terminate|force\s+close|stop)\s+(?:the\s+|all\s+|every\s+){0,3}(.+?)(?:\s+(?:app|window|windows|program|process|task))?$",
     re.I,
 )
 _CLOSE_APPS: dict[str, tuple[str, ...]] = {
@@ -512,7 +529,22 @@ def _match_single(text: str) -> dict[str, Any] | None:
         return None
     low = norm.casefold()
 
-    # 1. Media / system keys
+    # 1. Headless Non-Display Background Manager commands (open/stop/count/status without display)
+    bg_act = parse_non_display_command(norm)
+    if bg_act is not None:
+        return bg_act
+
+    # 2. Compound verified multi-step workflows ("open notepad and type ...", "open brave and search youtube ...")
+    comp_act = match_compound_plan(norm)
+    if comp_act is not None:
+        return comp_act
+
+    # 3. Dedicated independent cursor commands (move, click, right-click, double-click, scroll)
+    cursor_act = parse_cursor_command(norm)
+    if cursor_act is not None:
+        return cursor_act
+
+    # 3. Media / system keys
     media = MEDIA_ACTIONS.get(low)
     if media is not None:
         action, vk, summary = media
@@ -731,7 +763,7 @@ def _launch_app(app_key: str) -> tuple[bool, str]:
 
     if exe_path:
         try:
-            flags = CREATE_NEW_CONSOLE if spec.get("console") else CREATE_NO_WINDOW
+            flags = CREATE_NEW_CONSOLE if spec.get("console") else 0
             # .cmd/.bat launchers (e.g. code.cmd) run cleanly via startfile on Windows.
             if sys.platform == "win32" and exe_path.lower().endswith((".cmd", ".bat")) and not spec.get("console"):
                 os.startfile(exe_path)  # type: ignore[attr-defined]
@@ -784,75 +816,42 @@ def _send_hotkey_combo(vks: tuple[int, ...]) -> tuple[bool, str]:
     if sys.platform != "win32":
         return False, "Hotkeys are only supported on Windows"
     try:
+        own_hwnds = tuple(_OWN_HWNDS_FN()) if _OWN_HWNDS_FN else ()
+        target_hwnd = _TARGET_HWND_FN() if _TARGET_HWND_FN else None
+        if target_hwnd:
+            from ..act.win_window_ops import smart_focus_window
+
+            smart_focus_window(target_hwnd, exclude_hwnds=own_hwnds, wait_s=0.3)
+
         user32 = ctypes.windll.user32
         KEYEVENTF_KEYUP = 0x0002
         for vk in vks:
-            user32.keybd_event(vk, 0, 0, 0)
+            user32.keybd_event(vk, 0, 0, OUR_TAG)
         for vk in reversed(vks):
-            user32.keybd_event(vk, 0, KEYEVENTF_KEYUP, 0)
+            user32.keybd_event(vk, 0, KEYEVENTF_KEYUP, OUR_TAG)
         return True, "+".join(hex(v) for v in vks)
     except Exception as exc:
         return False, str(exc)
 
 
 def _close_windows_app(exes: tuple[str, ...]) -> tuple[bool, str]:
-    """Gracefully send WM_CLOSE to matching visible windows (never kills system/freefall)."""
+    """Targeted background/window close via NonDisplayManager (protects SkyBlitz & OS)."""
     if sys.platform != "win32":
         return False, "Closing apps is only supported on Windows"
-    targets = {e.lower() for e in exes}
-    protected = {"csrss.exe", "winlogon.exe", "dwm.exe", "lsass.exe", "services.exe", "explorer.exe", "python.exe", "pythonw.exe"}
-    targets -= protected
-    if not targets:
-        return False, "Refused to close protected system process"
-    try:
-        from ctypes import wintypes
-
-        user32 = ctypes.WinDLL("user32", use_last_error=True)
-        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
-        WM_CLOSE = 0x0010
-        PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
-        closed = 0
-
-        WNDENUMPROC = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
-        kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
-        kernel32.OpenProcess.restype = wintypes.HANDLE
-        kernel32.QueryFullProcessImageNameW.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR, ctypes.POINTER(wintypes.DWORD)]
-        kernel32.QueryFullProcessImageNameW.restype = wintypes.BOOL
-        kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
-        user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
-        user32.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
-        user32.IsWindowVisible.argtypes = [wintypes.HWND]
-
-        def _enum(hwnd: int, _lparam: int) -> bool:
-            nonlocal closed
-            if not user32.IsWindowVisible(hwnd):
-                return True
-            pid = wintypes.DWORD(0)
-            user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
-            if not pid.value:
-                return True
-            hproc = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid.value)
-            if not hproc:
-                return True
-            try:
-                buf = ctypes.create_unicode_buffer(512)
-                size = wintypes.DWORD(512)
-                if kernel32.QueryFullProcessImageNameW(hproc, 0, buf, ctypes.byref(size)):
-                    exe_name = Path(buf.value).name.lower()
-                    if exe_name in targets:
-                        user32.PostMessageW(hwnd, WM_CLOSE, 0, 0)
-                        closed += 1
-            finally:
-                kernel32.CloseHandle(hproc)
-            return True
-
-        cb = WNDENUMPROC(_enum)
-        user32.EnumWindows(cb, 0)
-        if closed > 0:
-            return True, f"Sent WM_CLOSE to {closed} window(s)"
-        return False, "No matching open window found"
-    except Exception as exc:
-        return False, str(exc)
+    mgr = get_non_display_manager()
+    total_stopped = 0
+    total_found = 0
+    for exe in exes:
+        res = mgr.stop_app(exe, force=True)
+        if res.protected:
+            return False, res.summary
+        total_found += res.found_count
+        total_stopped += res.stopped_count
+    if total_stopped > 0:
+        return True, f"Ended {total_stopped}/{total_found} instance(s)"
+    if total_found == 0:
+        return False, "No matching running window or background process found"
+    return False, f"Failed to stop running process ({total_found} remaining)"
 
 
 def _execute_single(action: dict[str, Any]) -> tuple[bool, str]:
@@ -872,6 +871,16 @@ def _execute_single(action: dict[str, Any]) -> tuple[bool, str]:
         return _open_folder(str(action.get("path", "")))
     if kind == "media":
         return _send_media_key(int(action["vk"]))
+    if kind == "compound":
+        own_hwnds = tuple(_OWN_HWNDS_FN()) if _OWN_HWNDS_FN else ()
+        target_hwnd = _TARGET_HWND_FN() if _TARGET_HWND_FN else None
+        return execute_compound_plan(action, own_hwnds=own_hwnds, saved_target_hwnd=target_hwnd)
+    if kind == "non_display":
+        res = execute_non_display_action(action)
+        return res.ok, f"{res.summary}" + (f" ({res.detail})" if res.detail else "")
+    if kind == "cursor":
+        res = execute_cursor_action(action)
+        return res.ok, res.detail or res.summary
     if kind == "hotkey":
         return _send_hotkey_combo(tuple(int(v) for v in action["vks"]))
     if kind == "close_app":
