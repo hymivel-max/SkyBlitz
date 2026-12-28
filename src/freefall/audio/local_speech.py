@@ -420,6 +420,26 @@ def language(supported: tuple[str, ...]) -> str:
             wanted += list(NSLocale.preferredLanguages())
         except ImportError:
             pass
+    elif sys.platform == "win32":
+        import locale
+
+        try:
+            loc = locale.getlocale()[0]
+            if loc:
+                wanted.append(loc)
+        except Exception:  # noqa: BLE001
+            pass
+        try:
+            import ctypes
+
+            num = ctypes.c_ulong(0)
+            size = ctypes.c_ulong(0)
+            if ctypes.windll.kernel32.GetUserPreferredUILanguages(0x8, ctypes.byref(num), None, ctypes.byref(size)):
+                buf = ctypes.create_unicode_buffer(size.value)
+                if ctypes.windll.kernel32.GetUserPreferredUILanguages(0x8, ctypes.byref(num), buf, ctypes.byref(size)):
+                    wanted += [s for s in buf[: size.value].split("\x00") if s]
+        except Exception:  # noqa: BLE001
+            pass
     wanted.append(os.environ.get("LC_ALL") or os.environ.get("LC_MESSAGES") or os.environ.get("LANG", ""))
     for tag in wanted:
         locale_tag = tag.partition(".")[0].partition("@")[0]

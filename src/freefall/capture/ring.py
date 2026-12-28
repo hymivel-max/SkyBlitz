@@ -77,7 +77,8 @@ class FrameRing:
 
     @property
     def seq(self) -> int:
-        return self._seq
+        with self._lock:
+            return self._seq
 
     def changed_after(self, t: float) -> Frame | None:
         """First kept frame marked changed with capture time > t."""
@@ -186,14 +187,15 @@ class FrameRing:
                 return False
             if client_t is None or "captured" in f.meta or f.meta.get("meta_received"):
                 return True
+            key = f.seq
             now = loop.time()
-            end = seen.setdefault(id(f), now) + META_GRACE_S
+            end = seen.setdefault(key, now) + META_GRACE_S
             if now >= end:
                 return True
             # wait_for wakes on a push only: wake it again when the grace ends,
             # or a client that sends no metadata waits out the whole timeout.
-            if id(f) not in timers:
-                timers[id(f)] = loop.call_at(end, wake, id(f))
+            if key not in timers:
+                timers[key] = loop.call_at(end, wake, key)
             return False
 
         try:

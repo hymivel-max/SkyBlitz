@@ -211,16 +211,36 @@ def voiced(pcm: bytes, threshold: float = 0.01) -> bool:
     return math.sqrt(sum(x * x for x in a[::4]) / len(a[::4])) / 32768 > threshold
 
 
+MAX_REFS = 256
+
+
+def _gray_thumb(img: Image.Image) -> Image.Image:
+    w = 160
+    h = max(1, round(img.height * w / img.width))
+    return img.convert("L").resize((w, h))
+
+
 def diff_box(
-    prev: Image.Image | None, cur: Image.Image, threshold: int = 24
+    prev: Image.Image | None,
+    cur: Image.Image,
+    threshold: int = 24,
+    *,
+    prev_thumb: Image.Image | None = None,
+    cur_thumb: Image.Image | None = None,
 ) -> tuple[float, tuple[int, int, int, int] | None]:
     """(changed fraction 0..1, bounding box in `cur` pixels) between frames."""
-    if prev is None or prev.size != cur.size:
+    if prev_thumb is not None:
+        if prev is not None and prev.size != cur.size:
+            return 1.0, (0, 0, cur.width, cur.height)
+        a = prev_thumb
+    elif prev is None or prev.size != cur.size:
         return 1.0, (0, 0, cur.width, cur.height)
-    w = 160
-    h = max(1, round(cur.height * w / cur.width))
-    a = prev.convert("L").resize((w, h))
-    b = cur.convert("L").resize((w, h))
+    else:
+        a = _gray_thumb(prev)
+    b = cur_thumb if cur_thumb is not None else _gray_thumb(cur)
+    if a.size != b.size:
+        return 1.0, (0, 0, cur.width, cur.height)
+    w, h = b.size
     d = ImageChops.difference(a, b).point(lambda v: 255 if v > threshold else 0)
     box = d.getbbox()
     if box is None:
@@ -357,6 +377,7 @@ class LiveAgent:
         self.trace: list[dict[str, Any]] = []
         self.metrics = LiveMetrics()
         self.refs: dict[str, Found] = {}
+        self._ref_seq = 0
         self.tasks: set[asyncio.Task] = set()
         self._tool_tasks: dict[str, asyncio.Task] = {}
         self._cancelled_calls: set[str] = set()
@@ -508,7 +529,7 @@ class LiveAgent:
         """Change-gated frames at <= the backend's fps (paced by activity);
         crops of small changes for backends that bill each image separately."""
         ring = self.s.ring
-        last_seq, last_sent, prev = 0, -1e9, None
+        last_seq, last_sent, prev_size, prev_thumb = 0, -1e9, None, None
         while True:
             f = await ring.wait_for(lambda f, after=last_seq: f.seq > after, timeout=5)
             if f is None:
@@ -517,8 +538,17 @@ class LiveAgent:
                 # While the client holds frames the newest one may be stale:
                 # never resend it as if it were the screen now.
                 held = getattr(self.s, "frames_held", None) is not None or (f is not None and self.frame_held(f))
-                if f is not None and prev is not None and idle > self.keepalive_s and not held:
-                    await self.backend.send_frame(f)  # keeps the 120 s idle timer away
+                if f is not None and prev_thumb is not None and idle > self.keepalive_s and not held:
+                    try:
+                        sent = await self.backend.send_frame(f)  # keeps the 120 s idle timer away
+                    except asyncio.CancelledError:
+                        raise
+                    except Exception as exc:
+                        await self._send_failed("screen", exc)
+                        return
+                    if sent:
+                        self.metrics.frames_sent += 1
+                        last_sent = time.monotonic()
                 continue
             # Wait out the gap, but wake early when the user starts talking.
             while (wait := self.frame_gap() - (time.monotonic() - last_sent)) > 0:
@@ -533,12 +563,16 @@ class LiveAgent:
                     img = im.convert("RGB")
             except Exception:
                 continue
-            frac, box = diff_box(prev, img)
+            cur_thumb = _gray_thumb(img)
+            if prev_thumb is None or prev_size != img.size:
+                frac, box = 1.0, (0, 0, img.width, img.height)
+            else:
+                frac, box = diff_box(None, img, prev_thumb=prev_thumb, cur_thumb=cur_thumb)
             if box is None:
                 self.metrics.frames_skipped += 1
                 continue
             send, note = f, ""
-            if self.backend.prefers_crops and prev is not None and frac < self.crop_below:
+            if self.backend.prefers_crops and prev_thumb is not None and frac < self.crop_below:
                 send, note = self._crop(f, img, box)
                 self.metrics.crops_sent += 1
             try:
@@ -551,7 +585,8 @@ class LiveAgent:
             if sent:
                 self.metrics.frames_sent += 1
                 last_sent = time.monotonic()
-                prev = img
+                prev_size = img.size
+                prev_thumb = cur_thumb
 
     def _crop(self, f: Frame, img: Image.Image, box) -> tuple[Frame, str]:
         x0, y0, x1, y1 = box
@@ -932,8 +967,11 @@ class LiveAgent:
             self.metrics.errors.append(f"tool reply: {exc}"[:200])
 
     def _ref(self, found: Found) -> str:
-        key = f"t{len(self.refs) + 1}"
+        self._ref_seq += 1
+        key = f"t{self._ref_seq}"
         self.refs[key] = found
+        while len(self.refs) > MAX_REFS:
+            self.refs.pop(next(iter(self.refs)))
         return key
 
     async def tool_find(self, target: str = "") -> dict:

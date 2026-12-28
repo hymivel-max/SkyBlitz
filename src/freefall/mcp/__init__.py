@@ -2,10 +2,12 @@
 
 import asyncio
 import hmac
+import inspect
 import json
 import os
+import socket
 import sys
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 from typing import Literal
 
@@ -30,6 +32,8 @@ class LocalHTTP(FastMCP):
         def authenticate(next_app):
             async def handle(scope, receive, send):
                 if scope["type"] == "http":
+                    if any(k.lower() == b"origin" for k, _ in scope["headers"]):
+                        return await Response(status_code=403, content="Forbidden")(scope, receive, send)
                     values = [v for k, v in scope["headers"] if k.lower() == b"authorization"]
                     if len(values) != 1 or not hmac.compare_digest(values[0], expected):
                         return await Response(status_code=401, headers={"WWW-Authenticate": "Bearer"})(
@@ -52,6 +56,52 @@ class Decision(BaseModel):
 
 
 QUERY_TIMEOUT = 10.0
+MUTATE_TIMEOUT = 600.0
+
+
+async def _close_writer(writer) -> None:
+    writer.close()
+    wait_closed = getattr(writer, "wait_closed", None)
+    if wait_closed is not None:
+        with suppress(OSError, ConnectionError):
+            res = wait_closed()
+            if inspect.isawaitable(res):
+                await res
+
+
+def _pid_alive(pid: int) -> bool:
+    if pid <= 0:
+        return False
+    if sys.platform != "win32":
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return False
+        except PermissionError:
+            return True
+        return True
+    import ctypes
+
+    process_query_limited_information = 0x1000
+    still_active = 259
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.OpenProcess.argtypes = [ctypes.c_uint32, ctypes.c_int, ctypes.c_uint32]
+    kernel32.OpenProcess.restype = ctypes.c_void_p
+    kernel32.GetExitCodeProcess.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_uint32)]
+    kernel32.GetExitCodeProcess.restype = ctypes.c_int
+    kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
+    kernel32.CloseHandle.restype = ctypes.c_int
+    handle = kernel32.OpenProcess(process_query_limited_information, 0, pid)
+    if not handle:
+        # ERROR_ACCESS_DENIED (5) means the process exists.
+        return ctypes.get_last_error() == 5
+    try:
+        code = ctypes.c_uint32()
+        if not kernel32.GetExitCodeProcess(handle, ctypes.byref(code)):
+            return False
+        return code.value == still_active
+    finally:
+        kernel32.CloseHandle(handle)
 
 
 class Bridge:
@@ -72,8 +122,16 @@ class Bridge:
             port, token = int(endpoint["port"]), endpoint["token"]
             if not isinstance(token, str):
                 return None
+            if "pid" in endpoint:
+                pid = endpoint["pid"]
+                if type(pid) is not int or not _pid_alive(pid):
+                    return None
             async with asyncio.timeout(5):
                 reader, writer = await asyncio.open_connection("127.0.0.1", port, limit=16 << 20)
+            sock = writer.get_extra_info("socket")
+            if sock is not None:
+                with suppress(OSError):
+                    sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         except (OSError, ValueError, KeyError, TypeError, TimeoutError):
             return None
         return reader, writer, token
@@ -91,6 +149,34 @@ class Bridge:
             return None
         return reader, writer, token
 
+    @staticmethod
+    async def _send_control(conn, op, args):
+        reader, writer, token = conn
+        request = dict(op=op, **args)
+        request["token"] = token
+        timeout = QUERY_TIMEOUT if op in {"observe", "tasks", "task_status"} else MUTATE_TIMEOUT
+        deadline = asyncio.timeout(timeout)
+        try:
+            async with deadline:
+                writer.write(json.dumps(request).encode() + b"\n")
+                await writer.drain()
+                raw = await reader.readline()
+        except TimeoutError as exc:
+            if deadline.expired():
+                raise TimeoutError("Brain control query timed out") from exc
+            raise
+        finally:
+            await _close_writer(writer)
+        if not raw:
+            raise ValueError("brain closed control connection without a response")
+        try:
+            response = json.loads(raw)
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise ValueError(f"invalid response from brain: {type(exc).__name__}") from None
+        if not isinstance(response, dict):
+            raise ValueError("invalid response from brain: expected a JSON object")
+        return response
+
     async def call(self, op, **args):
         path = socket_path(int(os.getenv("FREEFALL_PORT", "8765")))
         if sys.platform == "win32":
@@ -98,32 +184,14 @@ class Bridge:
         else:
             conn = await self._open_unix(path)
         if conn is not None:
-            reader, writer, token = conn
-            request = dict(op=op, **args)
-            request["token"] = token
-            # A mutating request may wait for the user. Bound only read-only queries.
-            deadline = asyncio.timeout(QUERY_TIMEOUT if op in {"observe", "tasks", "task_status"} else None)
-            try:
-                async with deadline:
-                    writer.write(json.dumps(request).encode() + b"\n")
-                    await writer.drain()
-                    raw = await reader.readline()
-            except TimeoutError as exc:
-                if deadline.expired():
-                    raise TimeoutError("Brain control query timed out") from exc
-                raise
-            finally:
-                writer.close()
-            if not raw:
-                raise ValueError("brain closed control connection without a response")
-            try:
-                response = json.loads(raw)
-            except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-                raise ValueError(f"invalid response from brain: {type(exc).__name__}") from None
-            if not isinstance(response, dict):
-                raise ValueError("invalid response from brain: expected a JSON object")
+            response = await self._send_control(conn, op, args)
             if response.get("error") == "unauthorized":
-                response = {}  # token file from an older run: use the local session
+                retry_conn = await self._open_windows(path) if sys.platform == "win32" else await self._open_unix(path)
+                if retry_conn is None:
+                    raise PermissionError("control channel unauthorized and endpoint unavailable")
+                response = await self._send_control(retry_conn, op, args)
+                if response.get("error") == "unauthorized":
+                    raise PermissionError("control channel unauthorized")
             if "error" in response:
                 raise ValueError(response["error"])
             if "value" in response:

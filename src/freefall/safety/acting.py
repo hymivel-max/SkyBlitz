@@ -68,7 +68,7 @@ def lock_path() -> Path:
     return Path.home() / ".freefall" / FILE_NAME
 
 
-def _try_lock(fd: int) -> bool:
+def _try_lock(fd: int, *, retry: bool = True) -> bool:
     if fcntl is not None:
         try:
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -76,13 +76,13 @@ def _try_lock(fd: int) -> bool:
             return False
         return True
     if msvcrt is not None:
-        deadline = time.monotonic() + WINDOWS_RETRY_S
+        deadline = time.monotonic() + (WINDOWS_RETRY_S if retry else 0.0)
         while True:
             os.lseek(fd, 0, os.SEEK_SET)
             try:
                 msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
             except OSError:
-                if time.monotonic() >= deadline:
+                if not retry or time.monotonic() >= deadline:
                     return False
                 time.sleep(WINDOWS_RETRY_STEP_S)
                 continue
@@ -91,7 +91,7 @@ def _try_lock(fd: int) -> bool:
 
 
 @contextmanager
-def acting() -> Iterator[None]:
+def acting(*, retry: bool = True) -> Iterator[None]:
     """Hold the acting lock for the block; AgentActing at once if another run
     holds it, LockUnavailable if the lock file cannot be opened."""
     path = lock_path()
@@ -101,7 +101,7 @@ def acting() -> Iterator[None]:
     except OSError as exc:
         raise LockUnavailable(exc) from None
     try:
-        if not _try_lock(fd):
+        if not _try_lock(fd, retry=retry):
             raise AgentActing()
         try:
             yield
@@ -120,7 +120,7 @@ def held() -> bool:
     instant is refused and can be run again. True when the lock cannot be
     opened, since it cannot tell."""
     try:
-        with acting():
+        with acting(retry=False):
             return False
     except AgentActing:
         return True

@@ -257,7 +257,7 @@ def load_keys(path: Path | None = None) -> list[bytes]:
     Format: {"schema": 1, "keys": [{"id": "2026-12", "ed25519": "<base64>"}]}"""
     path = path or KEYS_FILE
     try:
-        data = json.loads(path.read_text())
+        data = json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError:
         return []
     except (OSError, ValueError):
@@ -572,7 +572,7 @@ def cmd_update(args) -> int:
             print(message)
         except UnicodeEncodeError:
             # A Windows pipe may not represent every character in the download path.
-            encoding = sys.stdout.encoding
+            encoding = sys.stdout.encoding or "utf-8"
             print(message.encode(encoding, errors="backslashreplace").decode(encoding))
     return 1 if out["status"] == "error" else 0
 

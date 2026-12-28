@@ -37,6 +37,7 @@ class OpenAIResponses:
         self.name = f"openai:{model}"
         self.api_key = api_key
         self.base_url = base_url.rstrip("/")
+        self.timing = StreamTiming()
 
     async def stream(self, messages: list[Message], *, images=(), tools=(), max_tokens=800):
         self.timing = StreamTiming()
@@ -82,6 +83,8 @@ class OpenAIResponses:
                 if not line.startswith("data:"):
                     continue
                 data = line[5:].strip()
+                if not data:
+                    continue
                 if data == "[DONE]":
                     self.timing.mark_done()
                     handed_off = True
@@ -113,10 +116,15 @@ class OpenAIResponses:
                     handed_off = True
                     _http.finish_later(response, lines)  # the connection goes back to the pool
                     return
+                elif kind == "response.incomplete":
+                    resp_obj = event.get("response")
+                    details = resp_obj.get("incomplete_details") if isinstance(resp_obj, dict) else None
+                    if isinstance(details, dict) and details.get("reason") == "max_output_tokens":
+                        self.timing.truncated = True
+                    raise ProviderError(f"OpenAI Responses: {kind}" + _event_reason(event))
                 elif kind in (
                     "error",
                     "response.failed",
-                    "response.incomplete",
                     "response.refusal.done",
                 ):
                     raise ProviderError(f"OpenAI Responses: {kind}" + _event_reason(event))

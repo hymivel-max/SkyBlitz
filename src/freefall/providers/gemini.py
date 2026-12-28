@@ -156,6 +156,10 @@ def _drop_thinking_for_retry(payload: dict, exc: ProviderError) -> bool:
     return payload["generationConfig"].pop("thinkingConfig", None) is not None
 
 
+# (base_url, model) -> True once a server rejects thinkingConfig with HTTP 400.
+_thinking_unsupported: dict[tuple[str, str], bool] = {}
+
+
 class GeminiProvider:
     supports_images = True
     supports_audio_in = True  # via inline audio parts; the MVP streams text only
@@ -167,9 +171,14 @@ class GeminiProvider:
         self.model = model.removeprefix("models/")
         self.name = f"gemini:{self.model}"
         self._key = api_key
-        self.base_url = base_url
+        self.base_url = (base_url or "").rstrip("/")
         # Flash models think by default; for a control loop latency matters more.
-        self.thinking = default_thinking(self.model) if thinking == "auto" else thinking
+        if thinking == "auto":
+            self.thinking = (
+                None if _thinking_unsupported.get((self.base_url, self.model)) else default_thinking(self.model)
+            )
+        else:
+            self.thinking = thinking
         self.timing = StreamTiming()
 
     async def stream(
@@ -226,13 +235,14 @@ class GeminiProvider:
                     and _drop_thinking_for_retry(payload, exc)
                 ):
                     retried = True
-                    self.timing = StreamTiming()
+                    self.timing = StreamTiming(request_start=self.timing.request_start)
                     continue
                 raise
             # An empty or blocked reply yields nothing: the loop ends the turn
             # with "the planner returned no text" (public #1064, #1165).
             if retried and yielded:
                 self.thinking = None
+                _thinking_unsupported[(self.base_url, self.model)] = True
             self.timing.mark_done()
             return
 

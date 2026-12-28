@@ -244,7 +244,8 @@ def test_windows_port_refuses_no_token_and_a_wrong_one(tmp_path):
         control = await server._start_windows_control(hub, path)
         async with control:
             endpoint = json.loads(path.read_text(encoding="utf-8"))
-            assert set(endpoint) == {"port", "token"} and endpoint["token"] == hub.control_token
+            assert set(endpoint) == {"port", "token", "pid"} and endpoint["token"] == hub.control_token
+            assert endpoint["pid"] == os.getpid()
             if sys.platform != "win32":
                 assert stat.S_IMODE(os.stat(path).st_mode) == 0o600
             for request in ({"op": "observe"}, {"op": "observe", "token": "wrong"}):

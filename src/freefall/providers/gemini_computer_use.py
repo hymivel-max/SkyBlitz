@@ -112,6 +112,8 @@ def denormalize_magnitude(magnitude: int | float, axis_size: int) -> int:
 
 def normalize_gemini_key(raw: str) -> str | None:
     """Normalize a Gemini Computer Use key name to `freefall.act.keys`."""
+def normalize_gemini_key(raw: str, *, platform: str | None = None) -> str | None:
+    """Normalize a single key token from Gemini Computer Use into Freefall syntax."""
     if not isinstance(raw, str):
         return None
     if raw == " ":
@@ -124,8 +126,12 @@ def normalize_gemini_key(raw: str) -> str | None:
         return "forwarddelete"
     token = _GEMINI_KEY_ALIASES.get(token, token)
     key = normalize_key(token)
+    if platform is None:
+        from ..platforms import local_platform
+
+        platform = local_platform()
     # The adapter emits a command line that the parser will normalize again.
-    return "backspace" if sys.platform == "win32" and key == "delete" else key
+    return "backspace" if platform == "windows" and key == "delete" else key
 
 
 def _extract_xy(
@@ -156,6 +162,7 @@ def action_to_lines(
     width: int,
     height: int,
     require_confirmation_blocks: bool = True,
+    platform: str | None = None,
 ) -> list[str]:
     """Convert one Gemini Computer Use function call into Freefall command lines.
 
@@ -260,7 +267,12 @@ def action_to_lines(
                 return [_unsupported_say(action, data, "invalid x/y for type")]
             lines.append(f"click {pt[0]} {pt[1]}")
         if data.get("clear_before_typing"):
-            lines.append("press ctrl+a" if sys.platform == "win32" else "press cmd+a")
+            target_platform = platform
+            if target_platform is None:
+                from ..platforms import local_platform
+
+                target_platform = local_platform()
+            lines.append("press ctrl+a" if target_platform == "windows" else "press cmd+a")
             lines.append("press delete")
         text = data.get("text")
         if isinstance(text, str) and text:
@@ -274,7 +286,7 @@ def action_to_lines(
 
     if action == "press_key":
         raw_key = data.get("key")
-        norm = normalize_gemini_key(raw_key) if isinstance(raw_key, str) else None
+        norm = normalize_gemini_key(raw_key, platform=platform) if isinstance(raw_key, str) else None
         if norm is None:
             return [_unsupported_say(action, data, f"unknown key {raw_key!r}")]
         return [f"press {norm}"]
@@ -347,6 +359,10 @@ def action_to_lines(
     return [_unsupported_say(action or "unknown", data, ", ".join(detail_parts))]
 
 
+# (base_url, model) -> True once a server rejects thinkingConfig with HTTP 400.
+_thinking_unsupported: dict[tuple[str, str], bool] = {}
+
+
 def build_payload(
     messages: list[Message],
     images: Sequence[Frame],
@@ -357,6 +373,7 @@ def build_payload(
     excluded_predefined_functions: Sequence[str] = (),
     enable_prompt_injection_detection: bool | None = None,
     thinking_level: str | None = None,
+    thinking_budget: int | None = None,
 ) -> dict[str, Any]:
     """Build a `streamGenerateContent` request body with the `computerUse` tool."""
     system_parts = [m.content for m in messages if m.role == "system" and m.content]
@@ -395,10 +412,14 @@ def build_payload(
         request_tools.append({"functionDeclarations": decls})
 
     # Thinking counts against maxOutputTokens (providers/gemini.output_budget).
-    level = {"thinkingLevel": thinking_level} if thinking_level else None
-    gen_cfg: dict[str, Any] = {"maxOutputTokens": output_budget(max_tokens, level)}
+    thinking_cfg: dict[str, Any] | None = None
     if thinking_level:
-        gen_cfg["thinkingConfig"] = {"thinkingLevel": thinking_level}
+        thinking_cfg = {"thinkingLevel": thinking_level}
+    elif thinking_budget is not None:
+        thinking_cfg = {"thinkingBudget": thinking_budget}
+    gen_cfg: dict[str, Any] = {"maxOutputTokens": output_budget(max_tokens, thinking_cfg)}
+    if thinking_cfg:
+        gen_cfg["thinkingConfig"] = thinking_cfg
 
     payload: dict[str, Any] = {
         "contents": contents,
@@ -440,9 +461,12 @@ class GeminiComputerUseProvider:
         self.default_height = default_height
         self.excluded_predefined_functions = tuple(excluded_predefined_functions)
         self.enable_prompt_injection_detection = enable_prompt_injection_detection
+        self.thinking_budget: int | None = None
         if thinking_level == "auto":
-            default = default_thinking(self.model)
+            default = None if _thinking_unsupported.get((self.base_url, self.model)) else default_thinking(self.model)
             self.thinking_level: str | None = default.get("thinkingLevel") if default else None
+            if default and "thinkingBudget" in default:
+                self.thinking_budget = default["thinkingBudget"]
         else:
             self.thinking_level = thinking_level
         self.require_confirmation_blocks = require_confirmation_blocks
@@ -474,6 +498,7 @@ class GeminiComputerUseProvider:
             excluded_predefined_functions=self.excluded_predefined_functions,
             enable_prompt_injection_detection=self.enable_prompt_injection_detection,
             thinking_level=self.thinking_level,
+            thinking_budget=self.thinking_budget,
         )
         retried = False
         while True:
@@ -542,6 +567,8 @@ class GeminiComputerUseProvider:
                                         self.timing.mark_token()
                                         yielded = True
                                         yield pending
+                        if cand.get("finishReason") == "MAX_TOKENS":
+                            self.timing.truncated = True
             except ProviderError as exc:
                 # Some models reject a thinkingLevel with HTTP 400: drop it once
                 # and retry, reusing the frames encoded for this turn.
@@ -552,7 +579,7 @@ class GeminiComputerUseProvider:
                     and _drop_thinking_for_retry(payload, exc)
                 ):
                     retried = True
-                    self.timing = StreamTiming()
+                    self.timing = StreamTiming(request_start=self.timing.request_start)
                     continue
                 raise
 
@@ -563,6 +590,8 @@ class GeminiComputerUseProvider:
                 yield pending
             if retried and yielded:
                 self.thinking_level = None
+                self.thinking_budget = None
+                _thinking_unsupported[(self.base_url, self.model)] = True
             self.timing.mark_done()
             return
 

@@ -17,6 +17,7 @@ import json
 import ssl
 import time
 from dataclasses import dataclass, field
+from functools import cache
 from typing import Any, AsyncIterator, Callable, Mapping, Sequence
 from urllib.parse import urlparse
 
@@ -27,6 +28,7 @@ from websockets.exceptions import ConnectionClosed
 from ..config import ws_proxy
 from ..redact import redact
 from .base import Frame, Message, ProviderError, StreamTiming, ToolSpec
+from .gemini import output_budget
 
 DEFAULT_MODEL = "gemini-4-live"
 DEFAULT_BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
@@ -36,6 +38,11 @@ DEFAULT_AUDIO_SAMPLE_RATE = 16_000
 MAX_VIDEO_FPS = 1.0
 RESUMPTION_HANDLE_TTL_S = 2 * 60 * 60  # 2 hours per Gemini Live API docs
 DEFAULT_RECV_TIMEOUT_S = 60.0
+
+
+@cache
+def _ssl_context() -> ssl.SSLContext:
+    return ssl.create_default_context(cafile=certifi.where())
 
 
 def build_ws_url(base_url: str = DEFAULT_BASE_URL) -> str:
@@ -105,12 +112,18 @@ def build_setup_message(
     gen_cfg: dict[str, Any] = {
         "responseModalities": list(cfg.response_modalities),
     }
+    thinking_cfg = {"thinkingLevel": cfg.thinking_level} if cfg.thinking_level else None
     if max_tokens is not None and max_tokens > 0:
-        gen_cfg["maxOutputTokens"] = max_tokens
+        if thinking_cfg is not None:
+            gen_cfg["maxOutputTokens"] = output_budget(
+                max_tokens, {"thinkingLevel": cfg.thinking_level.lower()}
+            )
+        else:
+            gen_cfg["maxOutputTokens"] = max_tokens
     if cfg.media_resolution:
         gen_cfg["mediaResolution"] = cfg.media_resolution
-    if cfg.thinking_level:
-        gen_cfg["thinkingConfig"] = {"thinkingLevel": cfg.thinking_level}
+    if thinking_cfg is not None:
+        gen_cfg["thinkingConfig"] = thinking_cfg
 
     setup: dict[str, Any] = {
         "model": model_resource,
@@ -239,6 +252,7 @@ class GeminiLiveSession:
         self._send_lock = asyncio.Lock()
         self._last_frame_at: float | None = None
         self._cancel_event = asyncio.Event()
+        self._ready = asyncio.Event()
         self._closed = False
         self.last_send_at: float | None = None
 
@@ -252,8 +266,9 @@ class GeminiLiveSession:
     async def connect(self, timing: StreamTiming | None = None) -> None:
         """Open the WebSocket, send `setup`, and wait for `setupComplete`."""
         self._closed = False
+        self._ready.clear()
         url = build_ws_url(self.base_url)
-        ssl_ctx = ssl.create_default_context(cafile=certifi.where()) if url.startswith("wss://") else None
+        ssl_ctx = _ssl_context() if url.startswith("wss://") else None
         self._ws_cm = connect(
             url,
             ssl=ssl_ctx,
@@ -261,10 +276,8 @@ class GeminiLiveSession:
             proxy=ws_proxy(url),
         )
         self._ws = await self._ws_cm.__aenter__()
+        self._ready.set()
         try:
-            if timing is not None:
-                timing.mark_headers()
-
             setup_msg = build_setup_message(
                 self.model,
                 self.config,
@@ -275,6 +288,8 @@ class GeminiLiveSession:
             )
             await self._send_json(setup_msg)
             await self._await_setup_complete()
+            if timing is not None:
+                timing.mark_headers()
         except BaseException:
             # A socket that never finished setup is closed, not left in self._ws.
             await self.close()
@@ -315,6 +330,7 @@ class GeminiLiveSession:
         cm = self._ws_cm
         self._ws_cm = None
         self._ws = None
+        self._ready.set()
         if cm is not None:
             try:
                 await cm.__aexit__(None, None, None)
@@ -338,14 +354,18 @@ class GeminiLiveSession:
     async def _send_json(self, payload: dict[str, Any]) -> None:
         if self._ws is None and not self._closed:
             # A socket rotation (goAway or drop) is in progress: wait for it.
-            for _ in range(50):
-                await asyncio.sleep(0.1)
-                if self._ws is not None or self._closed:
-                    break
+            try:
+                async with asyncio.timeout(5.0):
+                    await self._ready.wait()
+            except TimeoutError:
+                pass
         if self._ws is None:
             raise ProviderError("Gemini Live WebSocket is not connected")
         async with self._send_lock:
-            await self._ws.send(json.dumps(payload))
+            ws = self._ws
+            if ws is None:
+                raise ProviderError("Gemini Live WebSocket is not connected")
+            await ws.send(json.dumps(payload))
         self.last_send_at = self._clock()
 
     async def send_tool_response(self, responses: Sequence[Mapping[str, Any]]) -> None:
@@ -378,6 +398,7 @@ class GeminiLiveSession:
 
     async def _rotate(self) -> bool:
         """Open a new socket with the resumption handle (no reconnect budget)."""
+        self._ready.clear()
         cm = self._ws_cm
         self._ws_cm = None
         self._ws = None
@@ -391,6 +412,7 @@ class GeminiLiveSession:
         try:
             await self.connect()
         except Exception:
+            self._ready.set()
             return False
         return True
 
@@ -517,19 +539,28 @@ class GeminiLiveSession:
             if isinstance(ids, list):
                 self.state.cancelled_tool_ids.extend(str(i) for i in ids)
 
-    async def receive_turn(self, *, timing: StreamTiming | None = None) -> AsyncIterator[str]:
+    async def receive_turn(
+        self, *, timing: StreamTiming | None = None, rotate_on_go_away: bool = True
+    ) -> AsyncIterator[str]:
         """Yield text deltas for the active model turn until complete or cancelled.
 
         Automatically reconnects with the saved session resumption handle if the
-        server rotates the WebSocket (`goAway` or connection drop).
+        server drops the WebSocket, and rotates proactively on `goAway` at turn
+        boundaries rather than mid-turn while streaming.
         """
         self._cancel_event.clear()
         while True:
             if self._cancel_event.is_set():
                 return
 
+            ws = self._ws
+            if ws is None:
+                if not self._closed and await self.reconnect(timing=timing):
+                    continue
+                raise ProviderError("Gemini Live WebSocket is not connected")
+
             try:
-                recv_task = asyncio.create_task(self._ws.recv())
+                recv_task = asyncio.create_task(ws.recv())
                 cancel_task = asyncio.create_task(self._cancel_event.wait())
                 done, pending = await asyncio.wait(
                     {recv_task, cancel_task},
@@ -568,10 +599,6 @@ class GeminiLiveSession:
 
             server_content = msg.get("serverContent") or msg.get("server_content")
             if not isinstance(server_content, Mapping):
-                # Reconnect proactively on GoAway if we are between turns and have a handle.
-                if self.state.go_away_received and self.state.resumable and self.state.valid_handle(self._clock()):
-                    if await self.reconnect(timing=timing):
-                        continue
                 continue
 
             in_tx = server_content.get("inputTranscription") or server_content.get("input_transcription")
@@ -616,6 +643,13 @@ class GeminiLiveSession:
             if turn_complete and interaction_status != "IN_PROGRESS":
                 if timing is not None:
                     timing.mark_done()
+                if (
+                    rotate_on_go_away
+                    and self.state.go_away_received
+                    and self.state.resumable
+                    and self.state.valid_handle(self._clock())
+                ):
+                    await self.reconnect()
                 return
 
 
@@ -763,7 +797,7 @@ class GeminiLiveProvider:
             else:
                 await session.send_text(DEFAULT_PROMPT)
 
-            async for delta in session.receive_turn(timing=self.timing):
+            async for delta in session.receive_turn(timing=self.timing, rotate_on_go_away=False):
                 yield delta
         finally:
             if frame_task is not None:

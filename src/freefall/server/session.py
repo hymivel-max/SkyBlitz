@@ -27,6 +27,7 @@ from ..capture.ring import FrameRing
 from ..clock import SessionClock
 from ..commands import MAX_TYPE_CHARS, quote
 from ..decide import Question, get_decider
+from ..platforms import THIS_COMPUTER
 from ..providers import get_provider
 from ..redact import describe_error, error_text, redact, redact_value
 from ..safety.acting import AgentActing, LockUnavailable
@@ -1148,6 +1149,15 @@ class Session:
                     # Typed by the user, unless it is a History replay: a replayed
                     # title may be model text, so it never becomes a user task.
                     await self.start(d["text"], user=not replay)
+            case "session.mode":
+                asked_mode = d.get("mode")
+                if not isinstance(asked_mode, str):
+                    raise ValueError("invalid mode")
+                if "drive_consent" in d:
+                    self.consent = self.drive_consent(d["drive_consent"])
+                self.validate_mode(asked_mode)
+                self.mode = asked_mode
+                await self.emit("session.mode.updated", mode=self.mode)
             case "client.state":
                 held = d.get("held", [])
                 if not isinstance(held, list) or not all(isinstance(k, str) for k in held):
@@ -2544,14 +2554,14 @@ class Session:
             # Mac" (stt = whisper-local) rules that out, so refuse in code.
             # A speech model the brain runs itself does too, with that switch
             # off: name the model then (#1237).
-            why = f"{cfg.stt} is in use on this Mac" if is_local(cfg.stt) else "Voice stays on this Mac is on"
+            why = f"{cfg.stt} is in use on {THIS_COMPUTER}" if is_local(cfg.stt) else f"Voice stays on {THIS_COMPUTER} is on"
             await self.emit(
                 "live.state",
                 on=False,
                 provider=spec,
                 error=f"{why}: Live mode would stream your voice to its model",
             )
-            raise ValueError("live mode is off while voice stays on this Mac")
+            raise ValueError(f"live mode is off while voice stays on {THIS_COMPUTER}")
         # The chosen model first, then the same company's fallbacks (a model
         # out of quota or not served yet). A client other than the app gets a
         # fallback only when the brain's config allows it too.

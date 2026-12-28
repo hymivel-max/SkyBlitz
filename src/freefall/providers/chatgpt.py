@@ -603,6 +603,7 @@ def kill_pid_tree(pid: int, sig: int = 9) -> None:
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
                 timeout=5,
             )
         elif hasattr(os, "killpg"):
@@ -638,6 +639,7 @@ def _run(argv: list[str], timeout: float = 15) -> subprocess.CompletedProcess | 
             env=child_env(argv[0]),
             cwd=str(Path.home()),
             start_new_session=not _windows(),
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) if _windows() else 0,
         )
     except (OSError, subprocess.SubprocessError):
         return None
@@ -848,6 +850,7 @@ class ProcessTransport(Transport):
                 limit=32 * 1024 * 1024,
                 # Its own process group, so close() stops what it started too.
                 start_new_session=not _windows(),
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) if _windows() else 0,
             )
         except OSError as exc:
             raise ProviderError(f"could not start the Codex CLI ({exc.strerror or exc})") from exc
@@ -876,7 +879,27 @@ class ProcessTransport(Transport):
         while True:
             try:
                 line = await self.proc.stdout.readline()
-            except (ValueError, asyncio.LimitOverrunError):
+            except asyncio.LimitOverrunError as exc:
+                # Drain the oversized line so readline() does not spin on the same buffer.
+                try:
+                    await self.proc.stdout.readexactly(exc.consumed)
+                    if "Separator is found" in str(exc):
+                        await self.proc.stdout.readexactly(1)
+                    else:
+                        while True:
+                            try:
+                                if not await self.proc.stdout.readline():
+                                    return None
+                                break
+                            except asyncio.LimitOverrunError as inner:
+                                await self.proc.stdout.readexactly(inner.consumed)
+                                if "Separator is found" in str(inner):
+                                    await self.proc.stdout.readexactly(1)
+                                    break
+                except asyncio.IncompleteReadError:
+                    return None
+                continue
+            except ValueError:
                 continue  # an oversized line: skip it rather than stall
             if not line:
                 return None
@@ -1100,6 +1123,28 @@ def build_input(messages: Sequence[Message], images: Sequence[Frame]) -> tuple[s
     return TOOL_PREAMBLE + system, items
 
 
+_codex_cache: dict[tuple[str, str, str, str], str] = {}
+
+
+def _find_codex_cached(config: Any) -> str | None:
+    if ownership_issue():
+        return None
+    explicit = (getattr(config, "codex_bin", "") or "").strip()
+    env_bin = (os.environ.get("FREEFALL_CODEX_BIN") or "").strip()
+    path = os.environ.get("PATH") or ""
+    home = str(Path.home())
+    key = (explicit, env_bin, path, home)
+    cached = _codex_cache.get(key)
+    if cached and os.path.isfile(cached):
+        return cached
+    found = find_codex(config)
+    if found:
+        _codex_cache[key] = found
+    else:
+        _codex_cache.pop(key, None)
+    return found
+
+
 class ChatGPTProvider:
     """Plans with the user's ChatGPT plan through their own Codex CLI."""
 
@@ -1117,6 +1162,7 @@ class ChatGPTProvider:
         argv: list[str] | None = None,
         transport_factory: Callable[[list[str], str | None], Transport] | None = None,
         turn_timeout_s: float = 90.0,
+        config: Any = None,
     ):
         self.model = "" if model in ("", "default") else model
         self.name = f"chatgpt:{self.model or 'default'}"
@@ -1126,10 +1172,13 @@ class ChatGPTProvider:
         self._argv = argv
         self._factory = transport_factory
         self.turn_timeout_s = turn_timeout_s
+        self._config = config
         self.timing = StreamTiming()
 
     def _launch(self) -> list[str]:
         if self._argv is None:
+            if not self.codex_bin and self._config is not None:
+                self.codex_bin = _find_codex_cached(self._config)
             if not self.codex_bin:
                 raise ProviderError(ownership_issue() or INSTALL_HINT)
             self._argv = launch_argv(self.codex_bin)
@@ -1138,7 +1187,9 @@ class ChatGPTProvider:
     async def _client(self) -> CodexClient:
         argv = await asyncio.to_thread(self._launch) if self._argv is None else self._argv
         if self.workdir:
-            Path(self.workdir).mkdir(mode=0o700, parents=True, exist_ok=True)
+            from ..private_dir import make_private_dir
+
+            make_private_dir(self.workdir)
         client = await shared_client(argv, self.workdir, self._factory)
         if not client.account:
             raise ProviderError(f"the Codex CLI is not signed in. {SIGN_IN_HINT}")
@@ -1318,7 +1369,7 @@ def create(model: str, config: Any) -> ChatGPTProvider:
     data_dir = Path(getattr(config, "data_dir", "") or Path.home() / ".freefall").expanduser()
     return ChatGPTProvider(
         model,
-        codex_bin=find_codex(config),
         workdir=str(data_dir / "chatgpt-workdir"),
         effort=getattr(config, "codex_effort", "low"),
+        config=config,
     )

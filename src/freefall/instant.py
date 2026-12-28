@@ -33,6 +33,7 @@ from __future__ import annotations
 
 import math
 import re
+import time
 import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
@@ -232,6 +233,29 @@ def _open_name(rest: str) -> str | None:
     return name
 
 
+_HOME_CACHE_TTL_S = 10.0
+_home_cache: dict[Path, tuple[float, int | None, list[Path]]] = {}
+
+
+def _home_entries(root: Path) -> list[Path]:
+    """Cached directory listing for `root` (TTL + mtime_ns check)."""
+    now = time.monotonic()
+    try:
+        mtime_ns: int | None = root.stat().st_mtime_ns
+    except OSError:
+        mtime_ns = None
+    cached = _home_cache.get(root)
+    if cached is not None:
+        ts, cached_mtime, entries = cached
+        if now - ts < _HOME_CACHE_TTL_S and mtime_ns is not None and mtime_ns == cached_mtime:
+            return entries
+    entries = sorted(root.iterdir(), key=lambda p: p.name)
+    if len(_home_cache) >= 16:
+        _home_cache.pop(next(iter(_home_cache)))
+    _home_cache[root] = (now, mtime_ns, entries)
+    return entries
+
+
 def _home_folder(home: Path, name: str) -> str | None:
     """The folder in `home` that `name` says, in its own spelling, or None.
 
@@ -244,8 +268,11 @@ def _home_folder(home: Path, name: str) -> str | None:
     try:
         root = home.resolve()
         # The exact spelling first: a disk may hold both "Projects" and "projects".
-        for entry in sorted(home.iterdir(), key=lambda p: (p.name != name, p.name)):
-            if entry.name.casefold() == name.casefold() and entry.is_dir() and entry.resolve().is_relative_to(root):
+        folded = name.casefold()
+        matches = [p for p in _home_entries(root) if p.name.casefold() == folded]
+        matches.sort(key=lambda p: (p.name != name, p.name))
+        for entry in matches:
+            if entry.is_dir() and entry.resolve().is_relative_to(root):
                 return entry.name
     except OSError:
         return None

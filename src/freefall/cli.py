@@ -1526,7 +1526,8 @@ def cmd_replay(args) -> int:
         try:
             print(text, file=file)
         except UnicodeEncodeError:
-            safe = text.encode(file.encoding, errors="backslashreplace").decode(file.encoding)
+            encoding = getattr(file, "encoding", None) or "utf-8"
+            safe = text.encode(encoding, errors="backslashreplace").decode(encoding)
             print(safe, file=file)
 
     path = Path(args.run)
@@ -1840,6 +1841,9 @@ def build_parser() -> argparse.ArgumentParser:
     nr.add_argument("app")
     nsub.add_parser("clear", help="forget all notes for all apps")
     notes.set_defaults(func=cmd_notes)
+
+    gui = sub.add_parser("gui", help="launch the Python desktop GUI and Windows overlay")
+    gui.set_defaults(func=cmd_gui)
     return p
 
 
@@ -2043,11 +2047,16 @@ def interpreter_line(executable: str | None = None, prefix: str | None = None, b
     return f"brain python: {exe} (Python {platform.python_version()}, {origin})"
 
 
+_app_exit_callback = None
+
+
 def exit_with_app(stdin=None) -> None:
     """Freefall.app keeps our stdin open; when the app goes away (even a crash
     or force quit) stdin closes and the brain it started exits with it, so a
-    stale brain with old keys never outlives the app. The SIGTERM runs the
-    normal shutdown (run_until_terminated), with its hard stop."""
+    stale brain with old keys never outlives the app. On POSIX SIGTERM runs the
+    normal shutdown (run_until_terminated); on Windows os.kill(SIGTERM) is a
+    hard TerminateProcess, so we invoke the registered graceful shutdown hook
+    directly (falling back to os._exit(143) only if none is active)."""
     import signal
     import threading
 
@@ -2068,6 +2077,12 @@ def exit_with_app(stdin=None) -> None:
                 pass
         except (OSError, ValueError):
             pass
+        if sys.platform == "win32":
+            cb = _app_exit_callback
+            if cb is not None:
+                cb()
+                return
+            os._exit(143)
         os.kill(os.getpid(), signal.SIGTERM)
 
     threading.Thread(target=watch, name="exit-with-app", daemon=True).start()
@@ -2086,8 +2101,8 @@ def run_until_terminated(main, *, grace=SHUTDOWN_GRACE_S, hard_stop=None) -> boo
     A second SIGTERM kills at once (the default action is back), and a
     shutdown still running after `grace` seconds ends with `hard_stop`
     (os._exit(143)), so a stuck brain never outlives the app. Returns True
-    when a SIGTERM ended the run. Windows has no loop signal handlers: there
-    it is plain asyncio.run."""
+    when a SIGTERM (or Windows stdin-close/SIGBREAK) ended the run."""
+    global _app_exit_callback
     import signal
     import threading
 
@@ -2095,20 +2110,38 @@ def run_until_terminated(main, *, grace=SHUTDOWN_GRACE_S, hard_stop=None) -> boo
     ended_by_term = False
 
     async def runner():
+        global _app_exit_callback
         nonlocal ended_by_term
         task = asyncio.current_task()
         loop = asyncio.get_running_loop()
+        timer: threading.Timer | None = None
 
         def on_term():
-            nonlocal ended_by_term
+            nonlocal ended_by_term, timer
+            if ended_by_term:
+                stop()
+                return
             ended_by_term = True
-            loop.remove_signal_handler(signal.SIGTERM)  # a second one kills at once
+            with suppress(NotImplementedError, RuntimeError, ValueError, AttributeError):
+                loop.remove_signal_handler(signal.SIGTERM)  # a second one kills at once
             timer = threading.Timer(grace, stop)
             timer.daemon = True
             timer.start()
             print("brain: SIGTERM, shutting down", flush=True)
             task.cancel()
 
+        def trigger_from_thread():
+            try:
+                loop.call_soon_threadsafe(on_term)
+            except RuntimeError:
+                stop()
+
+        _app_exit_callback = trigger_from_thread
+        prev_sigbreak = None
+        if sys.platform == "win32" and hasattr(signal, "SIGBREAK"):
+            with suppress(ValueError, OSError):
+                prev_sigbreak = signal.getsignal(signal.SIGBREAK)
+                signal.signal(signal.SIGBREAK, lambda *_a: trigger_from_thread())
         with suppress(NotImplementedError, RuntimeError, ValueError, AttributeError):
             loop.add_signal_handler(signal.SIGTERM, on_term)
         try:
@@ -2118,6 +2151,12 @@ def run_until_terminated(main, *, grace=SHUTDOWN_GRACE_S, hard_stop=None) -> boo
                 return None
             raise
         finally:
+            _app_exit_callback = None
+            if timer is not None:
+                timer.cancel()
+            if prev_sigbreak is not None and hasattr(signal, "SIGBREAK"):
+                with suppress(ValueError, OSError):
+                    signal.signal(signal.SIGBREAK, prev_sigbreak)
             with suppress(NotImplementedError, RuntimeError, ValueError, AttributeError):
                 loop.remove_signal_handler(signal.SIGTERM)
 
@@ -2272,6 +2311,12 @@ def cmd_mcp(args):
     from .mcp import run
 
     run(args.http)
+
+
+def cmd_gui(args):
+    from .gui import launch_gui
+
+    return launch_gui()
 
 
 def main(argv: list[str] | None = None) -> int:

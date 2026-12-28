@@ -205,7 +205,8 @@ def test_the_owner_token_leaves_the_environment_and_the_session_data(monkeypatch
     assert take_owner_token() == APP_OWNER_TOKEN
     assert OWNER_TOKEN_ENV not in __import__("os").environ  # programs the brain starts never see it
     monkeypatch.setenv(OWNER_TOKEN_ENV, "short")
-    assert take_owner_token() is None  # too short to be the app's random token
+    with __import__("pytest").raises(ValueError):
+        take_owner_token()  # invalid token in env fails closed instead of disabling owner_only
     hub = Hub(Config(), owner_token=APP_OWNER_TOKEN)
     data = {**owner_fields(), "owner_token": APP_OWNER_TOKEN, "modes": ["dry-run"]}
     assert hub.is_owner(data)

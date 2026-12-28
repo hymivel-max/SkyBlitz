@@ -69,6 +69,8 @@ SETTINGS_APPS = frozenset(
         "system settings",
         "system preferences",
         "systempreferences",
+        "systemsettings",
+        "settings",
     }
 )
 

@@ -33,10 +33,19 @@ def reasoning_mandatory(exc: ProviderError) -> bool:
     return text.startswith("HTTP 400 from ") and "reasoning is mandatory" in text.lower()
 
 
+# (base_url, model) -> True once OpenRouter says reasoning is mandatory.
+_reasoning_required_models: dict[tuple[str, str], bool] = {}
+
+
 class OpenRouterProvider(OpenAICompatibleProvider):
     vendor = "openrouter"
     # Set after OpenRouter said reasoning cannot be disabled for this model.
     reasoning_required = False
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        if _reasoning_required_models.get((self.base_url.rstrip("/"), self.model)):
+            self.reasoning_required = True
 
     def headers(self) -> dict[str, str]:
         if not self._key:
@@ -73,6 +82,7 @@ class OpenRouterProvider(OpenAICompatibleProvider):
             if self.reasoning_required or not reasoning_mandatory(exc):
                 raise
         self.reasoning_required = True
+        _reasoning_required_models[(self.base_url.rstrip("/"), self.model)] = True
         log.warning("openrouter: %s refused reasoning off; asking once more with low reasoning effort", self.model)
         async for text in super().stream(messages, images=images, tools=tools, max_tokens=max_tokens):
             yield text

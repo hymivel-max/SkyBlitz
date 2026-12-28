@@ -18,10 +18,14 @@ shows how long the model took to write the command itself.
 
 from __future__ import annotations
 
+import sys
 import time
 from dataclasses import asdict, dataclass, field
 
 from .console import pad, truncate
+
+# Windows Python 3.11/3.12 time.monotonic() uses ~15.6 ms GetTickCount64.
+_MONO = time.perf_counter if (sys.platform == "win32" and sys.version_info < (3, 13)) else time.monotonic
 
 CLOCKS = ("observation", "transport", "inference", "dispatch", "app_response", "feedback")
 
@@ -30,11 +34,11 @@ class SessionClock:
     """Seconds since session start on the monotonic clock."""
 
     def __init__(self) -> None:
-        self.t0_mono = time.monotonic()
+        self.t0_mono = _MONO()
         self.t0_wall = time.time()
 
     def now(self) -> float:
-        return time.monotonic() - self.t0_mono
+        return _MONO() - self.t0_mono
 
     def from_mono(self, mono: float) -> float:
         return mono - self.t0_mono

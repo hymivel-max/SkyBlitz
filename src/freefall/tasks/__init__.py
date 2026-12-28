@@ -57,6 +57,16 @@ class TaskStore:
             # Private like the brain's control socket, which shares this folder.
             make_private_dir(Path(path).parent)
         self.db = sqlite3.connect(str(path))
+        if not in_memory:
+            for pragma in (
+                "PRAGMA busy_timeout=5000",
+                "PRAGMA journal_mode=WAL",
+                "PRAGMA synchronous=NORMAL",
+            ):
+                try:
+                    self.db.execute(pragma)
+                except sqlite3.OperationalError:
+                    pass
         self.db.executescript(SCHEMA)
         self.session = session
         self.next_id = next_id

@@ -24,7 +24,23 @@ from ..elements import ElementStore, ElementTable
 from ..providers.base import Message
 from ..types import Frame
 
-TEXT_ROLES = {"AXTextField", "AXTextArea", "AXSearchField", "AXComboBox", "AXSecureTextField"}
+TEXT_ROLES = {
+    "AXTextField",
+    "AXTextArea",
+    "AXSearchField",
+    "AXComboBox",
+    "AXSecureTextField",
+    # Windows UI Automation / Rust client roles
+    "edit",
+    "textfield",
+    "textarea",
+    "searchfield",
+    "searchbox",
+    "field",
+    "combobox",
+    "password",
+    "password text",
+}
 BUTTON_ROLES = {
     "AXButton",
     "AXMenuButton",
@@ -34,7 +50,15 @@ BUTTON_ROLES = {
     "AXRadioButton",
     "AXTab",
     "AXMenuItem",
+    # Windows UI Automation / Rust client roles
+    "button",
+    "link",
+    "checkbox",
+    "radio",
+    "tab",
+    "menuitem",
 }
+STATIC_TEXT_ROLES = {"AXStaticText", "text"}
 ROLE_WORDS: dict[str, set[str]] = {
     "field": TEXT_ROLES,
     "box": TEXT_ROLES,
@@ -43,11 +67,13 @@ ROLE_WORDS: dict[str, set[str]] = {
     "searchbox": TEXT_ROLES,
     "bar": TEXT_ROLES,
     "button": BUTTON_ROLES,
-    "password": {"AXSecureTextField"},
-    "link": {"AXLink"},
-    "checkbox": {"AXCheckBox"},
-    "tab": {"AXTab", "AXRadioButton"},
-    "menu": {"AXMenuItem", "AXMenuButton", "AXPopUpButton", "AXMenuBarItem"},
+    "password": {"AXSecureTextField", "password", "password text"},
+    "link": {"AXLink", "link"},
+    "checkbox": {"AXCheckBox", "checkbox"},
+    "radio": {"AXRadioButton", "radio"},
+    "tab": {"AXTab", "AXRadioButton", "tab", "radio"},
+    "menu": {"AXMenuItem", "AXMenuButton", "AXPopUpButton", "AXMenuBarItem", "menuitem"},
+    "slider": {"AXSlider", "slider"},
 }
 ORDINALS = {
     "first": 1,
@@ -99,8 +125,26 @@ STOP = {
     "tap",
 }
 INTERACTIVE = (
-    TEXT_ROLES | BUTTON_ROLES | {"AXCell", "AXRow", "AXMenuBarItem", "AXDisclosureTriangle", "AXImage", "AXStaticText"}
+    TEXT_ROLES
+    | BUTTON_ROLES
+    | STATIC_TEXT_ROLES
+    | {
+        "AXCell",
+        "AXRow",
+        "AXMenuBarItem",
+        "AXDisclosureTriangle",
+        "AXImage",
+        # Windows UI Automation / Rust client roles
+        "slider",
+        "document",
+        "listitem",
+        "treeitem",
+        "cell",
+        "row",
+    }
 )
+_STATIC_TEXT_ROLES_LC = {r.lower() for r in STATIC_TEXT_ROLES}
+_INTERACTIVE_LC = {r.lower() for r in INTERACTIVE}
 
 
 def words(text: str) -> list[str]:
@@ -143,11 +187,13 @@ def score_candidate(target_words: list[str], roles: set[str] | None, c: dict) ->
         )
         s = hit / len(target_words)
     role = c.get("role", "")
+    role_lc = role.lower()
     if roles:
-        s = s + 0.3 if role in roles else s * 0.5
-    if role == "AXStaticText":
+        matched_role = role in roles or role_lc in roles or any(r.lower() == role_lc for r in roles)
+        s = s + 0.3 if matched_role else s * 0.5
+    if role_lc in _STATIC_TEXT_ROLES_LC:
         s *= 0.8
-    elif role not in INTERACTIVE:
+    elif role_lc not in _INTERACTIVE_LC:
         s *= 0.6
     if c.get("w", 1) <= 0 or c.get("h", 1) <= 0:
         s = 0.0
@@ -163,7 +209,8 @@ def match_ax(target: str, candidates: list[dict], threshold: float = 0.5) -> tup
         if t in ROLE_WORDS:
             roles = (roles or set()) | ROLE_WORDS[t]
     content = [t for t in toks if t not in STOP and t not in ORDINALS and t not in ROLE_WORDS]
-    scored = [(score_candidate(content, roles, c), c) for c in candidates]
+    roles_lc = {r.lower() for r in roles} if roles else None
+    scored = [(score_candidate(content, roles_lc, c), c) for c in candidates]
     scored = [(s, c) for s, c in scored if s > 0]
     if not scored:
         return None
@@ -182,7 +229,7 @@ def match_ax(target: str, candidates: list[dict], threshold: float = 0.5) -> tup
     counts: dict[str, int] = {}
     for _, c in group:
         counts[c.get("role", "")] = counts.get(c.get("role", ""), 0) + 1
-    role = max(counts, key=lambda r: (counts[r], r in INTERACTIVE and r != "AXStaticText"))
+    role = max(counts, key=lambda r: (counts[r], r.lower() in _INTERACTIVE_LC and r.lower() not in _STATIC_TEXT_ROLES_LC))
     group = sorted(
         (c for _, c in group if c.get("role", "") == role), key=lambda c: (round(c.get("y", 0) / 8), c.get("x", 0))
     )
@@ -230,14 +277,9 @@ class ProviderGrounder:
             Message("system", "You are a GUI grounding model. Output one command line only."),
             Message("user", prompt),
         ]
-        text = ""
         self.calls += 1
-        async for chunk in self.provider.stream(msgs, images=[frame], max_tokens=200):
-            text += chunk
-        t = getattr(self.provider, "timing", None)
-        self.input_tokens += getattr(t, "input_tokens", 0) or 0
-        self.output_tokens += getattr(t, "output_tokens", 0) or 0
-        for line in text.splitlines():
+
+        def _parse_point(line: str) -> tuple[int, int] | None:
             if grid:
                 p = parse_line(line, width=GRID + 1, height=GRID + 1)
                 p = grid_to_frame(p, frame.width, frame.height) if isinstance(p, Command) else p
@@ -245,7 +287,25 @@ class ProviderGrounder:
                 p = parse_line(line, width=frame.width, height=frame.height)
             if isinstance(p, Command) and p.verb in POINTER and "x" in p.args:
                 return int(p.args["x"]), int(p.args["y"])
-        return None
+            return None
+
+        buf = ""
+        stream = self.provider.stream(msgs, images=[frame], max_tokens=200)
+        try:
+            async for chunk in stream:
+                buf += chunk
+                while "\n" in buf:
+                    line, buf = buf.split("\n", 1)
+                    if (pt := _parse_point(line)) is not None:
+                        return pt
+        finally:
+            t = getattr(self.provider, "timing", None)
+            self.input_tokens += getattr(t, "input_tokens", 0) or 0
+            self.output_tokens += getattr(t, "output_tokens", 0) or 0
+            aclose = getattr(stream, "aclose", None)
+            if aclose is not None:
+                await aclose()
+        return _parse_point(buf) if buf.strip() else None
 
 
 AxQuery = Callable[[], Awaitable[list[dict] | None]]

@@ -21,7 +21,8 @@ DIALOG_ANSWER = re.compile(
 
 
 def _blind_dialog(el: dict) -> bool:
-    return not str(el.get("role", "")).startswith("AX") and bool(DIALOG_ANSWER.match(element_name(el)))
+    role = str(el.get("role", ""))
+    return not (role.startswith("AX") or role in {"button", "field", "link", "tab", "menuitem", "checkbox", "radio"}) and bool(DIALOG_ANSWER.match(element_name(el)))
 
 
 class RoutineError(ValueError):
@@ -45,7 +46,7 @@ def _public_line(value: Any, limit: int) -> bool:
 def _search_field(el: dict) -> bool:
     # Unknown focus, a dialog, or a credential-like alias rules out recording
     # the whole task, including its request. Check again against the live field.
-    return SafetyGate.fast_field(el) and (el["role"] == "AXSearchField" or "search" in element_name(el).casefold())
+    return SafetyGate.fast_field(el) and (el.get("role") == "AXSearchField" or "search" in element_name(el).casefold())
 
 
 def _word(request: str, index: int | None) -> str:

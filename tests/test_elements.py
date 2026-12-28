@@ -57,7 +57,8 @@ def test_live_and_planner_wait_on_the_same_store():
         planner = asyncio.create_task(store.wait_for(2, W, H, timeout=5))
         await asyncio.sleep(0)
         store.receive(dict(table="t1", frame_seq=2, frame=[W, H], unchanged=True))
-        assert await asyncio.wait_for(planner, 2) is initial
+        got = await asyncio.wait_for(planner, 2)
+        assert got.table == initial.table and got.elements is initial.elements and got.frame_seq == 2
         assert not any(t.done() for t in live)
         updated = table(FIELD, SEARCH, table="t2", seq=3)
         store.put(updated)

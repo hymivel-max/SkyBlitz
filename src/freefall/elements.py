@@ -19,7 +19,7 @@ import asyncio
 import time
 import unicodedata
 from collections.abc import Iterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from .commands import element_name, element_role, quote
@@ -266,15 +266,29 @@ class ElementStore:
 
     def __init__(self) -> None:
         self.latest: ElementTable | None = None
-        self._changed = asyncio.Event()  # frame updates, including unchanged tables
-        self._replaced = asyncio.Event()  # Live lookups wait for new contents only
+        self._changed_gen = 0  # frame updates, including unchanged tables
+        self._replaced_gen = 0  # Live lookups wait for new contents only
+        self._changed_waiters: set[asyncio.Event] = set()
+        self._replaced_waiters: set[asyncio.Event] = set()
         self.received = 0
+
+    def _wake_changed(self) -> None:
+        self._changed_gen += 1
+        waiters, self._changed_waiters = self._changed_waiters, set()
+        for ev in waiters:
+            ev.set()
+
+    def _wake_replaced(self) -> None:
+        self._replaced_gen += 1
+        waiters, self._replaced_waiters = self._replaced_waiters, set()
+        for ev in waiters:
+            ev.set()
 
     def put(self, table: ElementTable) -> None:
         self.latest = table
         self.received += 1
-        self._changed.set()
-        self._replaced.set()
+        self._wake_changed()
+        self._wake_replaced()
 
     def receive(self, data: dict) -> None:
         """An `ax.elements` payload: a full table, or `unchanged: true` saying
@@ -287,9 +301,9 @@ class ElementStore:
                 and _int(seq) is not None
                 and frame == [t.width, t.height]
             ):
-                t.frame_seq = max(t.frame_seq, seq)
+                self.latest = replace(t, frame_seq=max(t.frame_seq, seq))
                 self.received += 1
-                self._changed.set()
+                self._wake_changed()
             return
         self.put(parse_table(data))
 
@@ -302,9 +316,23 @@ class ElementStore:
 
     async def next_table(self, previous: ElementTable | None) -> ElementTable:
         """Wait for new contents. An `unchanged` update only advances frame_seq."""
-        while self.latest is None or self.latest is previous:
-            self._replaced.clear()
-            await self._replaced.wait()
+        while (
+            self.latest is None
+            or self.latest is previous
+            or (
+                previous is not None
+                and self.latest.table == previous.table
+                and self.latest.elements is previous.elements
+            )
+        ):
+            gen = self._replaced_gen
+            ready = asyncio.Event()
+            self._replaced_waiters.add(ready)
+            try:
+                if self._replaced_gen == gen:
+                    await ready.wait()
+            finally:
+                self._replaced_waiters.discard(ready)
         return self.latest
 
     async def wait_for(self, seq: int, width: int, height: int, timeout: float = 0.3) -> ElementTable | None:
@@ -319,10 +347,15 @@ class ElementStore:
             left = end - loop.time()
             if left <= 0 or self.received == 0:
                 break
-            self._changed.clear()
+            gen = self._changed_gen
+            ready = asyncio.Event()
+            self._changed_waiters.add(ready)
             try:
-                async with asyncio.timeout(left):  # not wait_for: see tests/test_no_wait_for.py
-                    await self._changed.wait()
+                if self._changed_gen == gen:
+                    async with asyncio.timeout(left):  # not wait_for: see tests/test_no_wait_for.py
+                        await ready.wait()
             except TimeoutError:
                 break
+            finally:
+                self._changed_waiters.discard(ready)
         return self.for_frame(width, height)

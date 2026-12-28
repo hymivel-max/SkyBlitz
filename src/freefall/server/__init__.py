@@ -13,15 +13,19 @@ import asyncio
 import functools
 import hashlib
 import hmac
+import inspect
 import ipaddress
 import itertools
 import json
 import logging
 import os
 import secrets
+import socket
 import struct
 import sys
 import tempfile
+from collections import OrderedDict
+from contextlib import suppress
 from http import HTTPStatus
 from pathlib import Path
 
@@ -35,9 +39,40 @@ from . import session as session_mod
 from .session import Session
 
 
+_CONTROL_LIMIT = 16 << 20
+_MAX_NONCES = 4096
+_verified_private_dirs: set[Path] = set()
+
+
+async def _close_writer(writer) -> None:
+    writer.close()
+    wait_closed = getattr(writer, "wait_closed", None)
+    if wait_closed is not None:
+        with suppress(OSError, ConnectionError):
+            res = wait_closed()
+            if inspect.isawaitable(res):
+                await res
+
+
+def _redact_control_result(op: str | None, result: dict) -> dict:
+    if (
+        op == "observe"
+        and isinstance(result.get("value"), dict)
+        and isinstance(result["value"].get("jpeg"), str)
+    ):
+        value = dict(result["value"])
+        jpeg = value.pop("jpeg")
+        redacted = redact_value({**result, "value": value})
+        redacted["value"]["jpeg"] = jpeg
+        return redacted
+    return redact_value(result)
+
+
 def socket_path(port):
     directory = Path.home() / ".freefall"
-    ensure_private_dir(directory, "~/.freefall")
+    if directory not in _verified_private_dirs or not directory.is_dir():
+        ensure_private_dir(directory, "~/.freefall")
+        _verified_private_dirs.add(directory)
     if sys.platform == "win32":
         return directory / f"control-{port}.json"
     return directory / f"control-{port}.sock"
@@ -88,8 +123,12 @@ OWNER_BRAIN_ROLE = b"freefall owner brain\n"
 
 
 def take_owner_token() -> str | None:
-    token = os.environ.pop(OWNER_TOKEN_ENV, None)
-    return token if token and len(token) >= 32 else None
+    if OWNER_TOKEN_ENV not in os.environ:
+        return None
+    token = os.environ.pop(OWNER_TOKEN_ENV)
+    if not token or len(token) < 32:
+        raise ValueError(f"{OWNER_TOKEN_ENV} is set but invalid (must be at least 32 characters)")
+    return token
 
 
 def owner_proof(token: str, role: bytes, nonce: str) -> str:
@@ -132,7 +171,7 @@ class Hub:
         # starting block is per process, so a task id from before a brain
         # restart cannot name a task of the new process either (public #1159).
         self.task_ids = functools.partial(next, itertools.count(_task_id_start()))
-        self._nonces = set()  # owner nonces already used: a proof is good once
+        self._nonces: OrderedDict[str, None] = OrderedDict()  # owner nonces already used: a proof is good once
         self._control_tasks: set[asyncio.Task] = set()  # control requests in flight
         # Every control request must carry this, on every platform. New for
         # each Hub, so for each launch; serve writes it to a user-only file.
@@ -153,7 +192,9 @@ class Hub:
             return None
         if not hmac.compare_digest(presented.encode(), owner_proof(token, OWNER_APP_ROLE, nonce).encode()):
             return None
-        self._nonces.add(nonce)
+        self._nonces[nonce] = None
+        if len(self._nonces) > _MAX_NONCES:
+            self._nonces.popitem(last=False)
         return owner_proof(token, OWNER_BRAIN_ROLE, nonce)
 
     def is_owner(self, data) -> bool:
@@ -231,6 +272,13 @@ class Hub:
         # Tracked so a brain shutdown can cancel it (cancel_control).
         task = asyncio.current_task()
         self._control_tasks.add(task)
+        op = None
+        get_extra_info = getattr(writer, "get_extra_info", None)
+        if get_extra_info is not None:
+            sock = get_extra_info("socket")
+            if sock is not None and getattr(sock, "family", None) in (socket.AF_INET, socket.AF_INET6):
+                with suppress(OSError):
+                    sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         try:
             try:
                 async with asyncio.timeout(5):
@@ -244,6 +292,7 @@ class Hub:
                     presented.encode(), self.control_token.encode()
                 ):
                     raise ValueError("unauthorized")
+                op = req.get("op")
                 if not self.sessions:
                     result = {"offline": True}
                 elif len(self.sessions) > 1:
@@ -254,12 +303,15 @@ class Hub:
                 result = {"error": str(exc)}
             except Exception:
                 result = {"error": "control request failed"}
-            writer.write(json.dumps(redact_value(result)).encode() + b"\n")
-            await writer.drain()
+            try:
+                writer.write(json.dumps(_redact_control_result(op, result)).encode() + b"\n")
+                await writer.drain()
+            except (OSError, ConnectionError):
+                pass
         finally:
             # Also on cancellation, which propagates: nothing is answered then.
             self._control_tasks.discard(task)
-            writer.close()
+            await _close_writer(writer)
 
     async def stop_sessions(self, cap: float = 2.0) -> None:
         """Brain shutdown (SIGTERM, Ctrl+C): stop every session's run while
@@ -310,10 +362,13 @@ class _Control:
 
 
 async def _start_windows_control(hub, path):
-    server = await asyncio.start_server(hub.control, "127.0.0.1", 0, limit=256 << 10)
+    server = await asyncio.start_server(hub.control, "127.0.0.1", 0, limit=_CONTROL_LIMIT)
     path = Path(path)
     try:
-        _write_private(path, json.dumps({"port": server.sockets[0].getsockname()[1], "token": hub.control_token}))
+        _write_private(
+            path,
+            json.dumps({"port": server.sockets[0].getsockname()[1], "token": hub.control_token, "pid": os.getpid()}),
+        )
     except BaseException:
         server.close()
         await server.wait_closed()
@@ -329,7 +384,7 @@ async def _start_unix_control(hub, path):
     token_path = control_token_path(path)
     _write_private(token_path, hub.control_token + "\n")
     try:
-        server = await asyncio.start_unix_server(hub.control, path)
+        server = await asyncio.start_unix_server(hub.control, path, limit=_CONTROL_LIMIT)
     except BaseException:
         token_path.unlink(missing_ok=True)
         raise

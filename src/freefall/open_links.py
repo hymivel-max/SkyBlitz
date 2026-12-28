@@ -15,9 +15,10 @@ _NETWORK_OR_DEVICE = re.compile(r"^[\\/]{2}")
 # folder or starts an app by name; it never runs a file. Windows drops
 # trailing dots and spaces, so "setup.exe." is setup.exe.
 _PROGRAM = re.compile(
-    r"\.(?:exe|bat|cmd|ps1|lnk|msi|msp|com|scr|pif|vbs|vbe|js|jse|wsf|wsh|hta|cpl|msc|reg|url|appref-ms)[. ]*$",
+    r"(?:\.(?:exe|bat|cmd|ps1|lnk|msi|msp|com|scr|pif|vbs|vbe|js|jse|wsf|wsh|hta|cpl|msc|reg|url|appref-ms|scf|library-ms|settingcontent-ms|pyw|jar|gadget)[. ]*$|::\$data$)",
     re.I | re.ASCII,
 )
+_WINDOWS_DRIVE = re.compile(r"^[a-zA-Z]:[\\/]")
 # Never infer a web address from an absolute path or an application suffix.
 _DOMAIN = re.compile(r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}", re.I | re.ASCII)
 APP_NAMES_LIKE_HOSTS = frozenset({"zoom.us", "draw.io", "battle.net"})
@@ -99,6 +100,8 @@ def link_error(name: str) -> str | None:
     # ("C:\x", "C:/x") stays an unknown scheme below until a client can
     # check that it is a folder.
     if name == "~" or name.startswith(("~/", "~\\")):
+        return PATH_REFUSED if _PROGRAM.search(name) else None
+    if _WINDOWS_DRIVE.match(name):
         return PATH_REFUSED if _PROGRAM.search(name) else None
     if not SCHEME.match(name):
         return None

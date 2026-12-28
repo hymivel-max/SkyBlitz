@@ -20,6 +20,29 @@ OLLAMA_PORT = 11434
 OLLAMA_THINK_OFF = {"reasoning_effort": "none", "think": False}
 
 
+def _delta_text(content: object) -> str:
+    """Extract plain text from a streamed OpenAI `delta.content` value.
+
+    Most servers send a string or null; some gateways and OpenAI-compatible
+    shims send a list of content parts (e.g. `[{"type": "text", "text": "..."}]`).
+    """
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        parts: list[str] = []
+        for item in content:
+            if isinstance(item, str):
+                if item:
+                    parts.append(item)
+            elif isinstance(item, dict):
+                kind = item.get("type")
+                text = item.get("text")
+                if (kind is None or kind == "text") and isinstance(text, str) and text:
+                    parts.append(text)
+        return "".join(parts)
+    return ""
+
+
 def _requires_unit_temperature(model: str) -> bool:
     # Moonshot's Kimi models (kimi-k2.5 and later, also as moonshotai/kimi-*
     # on OpenRouter) answer HTTP 400 "only 1 is allowed" to any other value.
@@ -72,7 +95,7 @@ class OpenAICompatibleProvider:
         self.model = model
         self.name = f"{self.vendor}:{model}"
         self._key = api_key
-        self.base_url = base_url
+        self.base_url = (base_url or "").strip().rstrip("/")
         self.timing = StreamTiming()
         self.coordinate_space = model_space(model)
 
@@ -113,15 +136,21 @@ class OpenAICompatibleProvider:
                 err = ev["error"]
                 msg = err.get("message", "") if isinstance(err, dict) else str(err)
                 raise ProviderError(f"{self.vendor} error: {redact_provider_text(msg)[:200]}")
-            for choice in ev.get("choices") or []:
-                text = (choice.get("delta") or {}).get("content")
-                if text:
-                    self.timing.mark_token()
-                    yield text
-                if choice.get("finish_reason") == "length":
-                    self.timing.truncated = True
+            choices = ev.get("choices")
+            if isinstance(choices, list):
+                for choice in choices:
+                    if not isinstance(choice, dict):
+                        continue
+                    delta = choice.get("delta")
+                    if isinstance(delta, dict):
+                        text = _delta_text(delta.get("content"))
+                        if text:
+                            self.timing.mark_token()
+                            yield text
+                    if choice.get("finish_reason") == "length":
+                        self.timing.truncated = True
             usage = ev.get("usage")
-            if usage:
+            if isinstance(usage, dict):
                 self.timing.input_tokens = usage.get("prompt_tokens")
                 self.timing.output_tokens = usage.get("completion_tokens")
                 cost = usage.get("cost")

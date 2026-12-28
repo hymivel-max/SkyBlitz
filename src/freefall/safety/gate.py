@@ -2403,7 +2403,7 @@ TEXT_VERBS = {"type", "el_type"}
 # fake a text role. AXTextArea is left out (documents, terminals, code
 # editors), and so is AXComboBox (a select-style combo box picks an option,
 # such as Delete, from one typed letter).
-FAST_INPUT_ROLES = {"AXTextField", "AXSearchField"}
+FAST_INPUT_ROLES = {"AXTextField", "AXSearchField", "field", "combobox"}
 FAST_VERBS = {"el_press", "el_type"}
 # A fast line goes to the client with `ax_only`: if the field refuses AX
 # focus, the client refuses the line with this error instead of clicking or
@@ -3280,7 +3280,7 @@ class SafetyGate:
         self.line = TypedLine()
         pc = self.platform != "macos"
         self.confirm_combos = CONFIRM_COMBOS + WINDOWS_CONFIRM_COMBOS if pc else CONFIRM_COMBOS
-        self.close_combos = CLOSE_COMBOS + WINDOWS_CLOSE_COMBOS if pc else CLOSE_COMBOS
+        self.close_combos = WINDOWS_CLOSE_COMBOS if pc else CLOSE_COMBOS
         self.system_combos = WINDOWS_SYSTEM_COMBOS if self.platform == "windows" else []
         self.send_combos = WINDOWS_SEND_COMBOS if pc else SEND_COMBOS
         self.safe_combos = WINDOWS_SAFE_COMBOS if pc else SAFE_COMBOS
@@ -3350,9 +3350,14 @@ class SafetyGate:
         """The key as the combo tables name it. A brain running on Windows
         spells Delete "forwarddelete" even for a Mac client (act/keys.py
         normalize_key), so on macOS that spelling is the Mac delete key;
-        without this cmd+delete would pass as an unknown combo."""
+        on Windows/Linux a macOS brain's "delete" maps to "forwarddelete" so
+        Shift+Delete still matches WINDOWS_CONFIRM_COMBOS."""
         k = _unside(k)
-        return "delete" if k == "forwarddelete" and self.platform == "macos" else k
+        if k == "forwarddelete" and self.platform == "macos":
+            return "delete"
+        if k == "delete" and self.platform != "macos":
+            return "forwarddelete"
+        return k
 
     def mouse_held(self, held: Iterable[str] = ()) -> bool:
         return "mouse" in set(held) | self.held
@@ -3366,7 +3371,7 @@ class SafetyGate:
         if any(c <= keys for c in self.send_combos):
             return Verdict("confirm", f"sends: {combo}")
         if any(c <= keys for c in self.system_combos):
-            return Verdict("confirm", f"{SYSTEM_REASON}: {combo}")
+            return Verdict("confirm", f"{SYSTEM_REASON}: {combo}", force=True)
         return None
 
     def text_rules(self, text: str) -> Verdict | None:

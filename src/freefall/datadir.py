@@ -70,7 +70,17 @@ def _privacy(folder: Path) -> tuple[str, str]:
     except OSError:
         return "missing", "not created yet"
     if sys.platform == "win32":
-        return "private", "your user profile's access rules apply"
+        from .private_dir import _current_user_sid, _read_security, access_by_others
+
+        try:
+            verdict = access_by_others(*_read_security(folder), _current_user_sid())
+        except OSError as exc:
+            return "private", f"ACL check unavailable ({exc.strerror or type(exc).__name__})"
+        if verdict == "none":
+            return "private", "Windows ACL grants only you, SYSTEM and Administrators"
+        if verdict == "read":
+            return "shared", "Windows ACL lets other accounts read it"
+        return "shared", "Windows ACL lets other accounts write to it"
     if info.st_uid != os.getuid():
         return "shared", f"owned by user {info.st_uid}, not you"
     if info.st_mode & 0o077:
@@ -117,7 +127,7 @@ def _tasks_problem(path: Path) -> str:
     if not path.exists():
         return ""
     try:
-        db = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+        db = sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True)
     except sqlite3.Error as exc:
         return f"cannot be opened ({exc})"
     try:

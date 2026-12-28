@@ -14,6 +14,7 @@ import logging
 import os
 import re
 import sys
+import time
 from typing import Any, TextIO
 
 MARK = "[redacted]"
@@ -23,6 +24,10 @@ MARK = "[redacted]"
 _extra_envs: set[str] = set()
 _SECRET_SUFFIXES = ("_API_KEY", "_KEY", "_TOKEN", "_SECRET")
 _MIN_SECRET_LEN = 8  # shorter values are not keys and would scrub ordinary words
+_PROXY_CACHE_TTL = 30.0
+_default_secret_envs: frozenset[str] | None = None
+_secrets_cache: tuple[tuple[tuple[str, str], ...], list[str]] | None = None
+_proxy_cache: tuple[float, tuple[tuple[str, str], ...], list[str]] | None = None
 
 # Auth schemes beyond Bearer/Basic (compat gateways echo these back): after
 # `Authorization:` the token is the word AFTER the scheme, not the scheme itself.
@@ -128,14 +133,23 @@ _PATTERNS: list[tuple[re.Pattern[str], str]] = [
 
 def remember_env(name: str) -> None:
     """Treat env var `name` as holding a secret from now on."""
+    global _secrets_cache
     if name:
         _extra_envs.add(name)
+        _secrets_cache = None
+
+
+def _default_env_names() -> frozenset[str]:
+    global _default_secret_envs
+    if _default_secret_envs is None:
+        from .config import DEFAULT_KEY_ENVS
+
+        _default_secret_envs = frozenset(n for envs in DEFAULT_KEY_ENVS.values() for n in envs)
+    return _default_secret_envs
 
 
 def _secret_env_names() -> set[str]:
-    from .config import DEFAULT_KEY_ENVS
-
-    names = {n for envs in DEFAULT_KEY_ENVS.values() for n in envs} | _extra_envs
+    names = set(_default_env_names()) | _extra_envs
     names |= {k for k in os.environ if k.upper().endswith(_SECRET_SUFFIXES)}
     return names
 
@@ -147,27 +161,45 @@ def configured_secrets() -> list[str]:
     value escaped (`b' AQ...\\n'`), where the raw value no longer matches, so
     the trimmed value is scrubbed too. A key quoted in a URL is percent-encoded
     (`+`, `/`, `=` in a base64 key), so that form is scrubbed as well."""
+    global _secrets_cache
+    known = _default_env_names() | _extra_envs
+    env_items = tuple(
+        sorted((k, v) for k, v in os.environ.items() if k in known or k.upper().endswith(_SECRET_SUFFIXES))
+    )
+    cached = _secrets_cache
+    if cached is not None and cached[0] == env_items:
+        return list(cached[1])
+
     from urllib.parse import quote
 
     values: set[str] = set()
-    for name in _secret_env_names():
-        value = os.environ.get(name, "")
+    for _name, value in env_items:
         for v in (value, value.strip()):
             values.add(v)
             values.add(quote(v, safe=""))
-    return sorted((v for v in values if len(v) >= _MIN_SECRET_LEN), key=len, reverse=True)
+    result = sorted((v for v in values if len(v) >= _MIN_SECRET_LEN), key=len, reverse=True)
+    _secrets_cache = (env_items, result)
+    return list(result)
 
 
 def proxy_passwords() -> list[str]:
     """Passwords in the proxies this process would use (the *_PROXY env vars,
     else the macOS system setting), raw and percent-decoded, so an error that
     quotes one outside a URL is still scrubbed."""
+    global _proxy_cache
+    env_items = tuple(sorted((k, v) for k, v in os.environ.items() if k.upper().endswith("_PROXY")))
+    now = time.monotonic()
+    cached = _proxy_cache
+    if cached is not None and cached[1] == env_items and (now - cached[0]) < _PROXY_CACHE_TTL:
+        return list(cached[2])
+
     import urllib.request
     from urllib.parse import unquote, urlsplit
 
     try:
         proxies = urllib.request.getproxies()
     except Exception:
+        _proxy_cache = (now, env_items, [])
         return []
     out: set[str] = set()
     for url in proxies.values():
@@ -177,7 +209,9 @@ def proxy_passwords() -> list[str]:
             continue
         if password:
             out |= {password, unquote(password)}
-    return sorted(out)
+    result = sorted(out)
+    _proxy_cache = (now, env_items, result)
+    return list(result)
 
 
 def _secret_values(extra: tuple[str, ...] | list[str] = ()) -> list[str]:

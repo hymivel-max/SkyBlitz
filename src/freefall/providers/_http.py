@@ -55,19 +55,36 @@ def _origin(url: str) -> str:
     return f"{target.scheme}://{target.netloc.decode('ascii')}"
 
 
+def _client_key(base_url: str) -> str:
+    if not base_url:
+        return base_url
+    try:
+        target = httpx.URL(base_url)
+        if target.scheme and target.netloc:
+            return f"{target.scheme}://{target.netloc.decode('ascii')}"
+    except Exception:
+        pass
+    return base_url
+
+
 def client(base_url: str = "") -> httpx.AsyncClient:
-    """One pooled client per base URL and event loop so TLS sessions are reused."""
+    """One pooled client per origin and event loop so TLS sessions are reused."""
     loop = asyncio.get_running_loop()
-    entry = _clients.get(base_url)
+    key = _client_key(base_url)
+    entry = _clients.get(key)
     if entry is None or entry[0] is not loop or entry[1].is_closed:
+        try:
+            host = httpx.URL(base_url).host
+        except Exception:
+            host = ""
         # Match doctor: a local model should not require NO_PROXY to be reachable.
         c = httpx.AsyncClient(
             timeout=timeout_for(base_url),
             headers={"user-agent": USER_AGENT},
-            trust_env=not _is_loopback(httpx.URL(base_url).host),
+            trust_env=not (host and _is_loopback(host)),
             limits=LIMITS,
         )
-        _clients[base_url] = (loop, c)
+        _clients[key] = (loop, c)
     else:
         c = entry[1]
     return c
@@ -99,8 +116,10 @@ async def aclose_all() -> None:
     """Close this loop's pooled clients. Clients from another loop cannot be
     closed safely from here; they are dropped and reclaimed by the GC."""
     loop = asyncio.get_running_loop()
-    for key in [k for k, (owner, _) in _clients.items() if owner is loop]:
-        await _clients.pop(key)[1].aclose()
+    for key in [k for k, (owner, _) in list(_clients.items()) if owner is loop]:
+        entry = _clients.pop(key, None)
+        if entry is not None and not entry[1].is_closed:
+            await entry[1].aclose()
 
 
 def _safe_error_text(body: bytes, limit: int = 400) -> str:
@@ -254,7 +273,7 @@ async def sse_json(
                 event = json.loads(raw)
             except json.JSONDecodeError as exc:
                 # Only an incomplete first line can continue after a newline.
-                if data is not None and exc.pos == len(raw):
+                if data is not None and (exc.msg.startswith("Unterminated") or exc.pos >= len(raw) - 1):
                     pending.append(data)
                 continue
             if isinstance(event, dict):
