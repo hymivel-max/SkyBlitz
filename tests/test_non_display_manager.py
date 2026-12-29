@@ -287,3 +287,26 @@ def test_folder_analyzer_and_resource_usage(tmp_path):
     ram = system_resource_usage()
     assert "ram_used_gb" in ram and "ram_total_gb" in ram and "ram_pct" in ram
     assert ram["ram_total_gb"] >= 0.0
+
+
+def test_overlay_end_terminates_entire_skyblitz_app():
+    from PySide6.QtWidgets import QApplication
+    from freefall.gui.qt_app import QtFreefallApp
+
+    app = QApplication.instance() or QApplication([])
+    win = QtFreefallApp(auto_start_brain=False)
+    try:
+        win.show()
+        app.processEvents()
+        assert win._closing is False
+        assert win.overlay is not None and win.overlay._closed is False
+
+        # Trigger overlay End (same callback invoked by pill ✕ button and right-click End menu)
+        win.overlay.trigger_end_app()
+        app.processEvents()
+        assert win._closing is True
+        assert win.overlay._closed is True
+    finally:
+        win.shutdown()
+        win.close()
+        app.processEvents()

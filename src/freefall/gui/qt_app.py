@@ -1170,6 +1170,8 @@ class QtFreefallApp(QMainWindow):
             on_confirm=self._respond_confirm,
             exclude_from_capture=self.settings.exclude_from_capture,
             on_start=self._toggle_mic,
+            on_end_app=self.end_application,
+            on_hide_overlay=self._toggle_overlay,
         )
 
     # ----------------------------------------------------------- UI Construction
@@ -1696,11 +1698,19 @@ class QtFreefallApp(QMainWindow):
         ):
             self.toggle_window_visibility()
 
-    def _quit_from_tray(self) -> None:
+    def end_application(self) -> None:
+        """Completely shut down SkyBlitz (overlay, brain, tray, workers, and main window)."""
         self.shutdown()
+        try:
+            self.close()
+        except Exception:
+            pass
         app = QApplication.instance()
         if app is not None:
             app.quit()
+
+    def _quit_from_tray(self) -> None:
+        self.end_application()
 
     def hide_to_tray(self) -> None:
         cur = get_foreground_hwnd()
@@ -3468,6 +3478,7 @@ class QtFreefallApp(QMainWindow):
                 self._non_display_unsub = None
         except Exception:
             pass
+        try:
             self._task_pool.shutdown(wait=False, cancel_futures=True)
         except Exception:
             pass

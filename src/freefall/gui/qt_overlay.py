@@ -21,6 +21,7 @@ from typing import Any, Callable
 
 from PySide6.QtCore import QObject, QPointF, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import (
+    QAction,
     QColor,
     QFont,
     QFontMetricsF,
@@ -31,7 +32,7 @@ from PySide6.QtGui import (
     QPen,
     QPolygonF,
 )
-from PySide6.QtWidgets import QApplication, QWidget
+from PySide6.QtWidgets import QApplication, QMenu, QWidget
 
 from ..overlay import win32
 from ..overlay.state import (
@@ -675,6 +676,9 @@ class _FloatingPillWindow(QWidget):
         self._hover_btn: str | None = None
         self._btn_boxes: dict[str, QRectF] = {}
         self._on_start: Callable[[], None] | None = None
+        self._on_end_app: Callable[[], None] | None = None
+        self._on_hide_overlay: Callable[[], None] | None = None
+        self._allow_close_app: bool = True
 
         self._font_title = QFont(_FONT_FAMILY, 9, QFont.Weight.Bold)
         self._font_detail = QFont(_FONT_FAMILY, 9, QFont.Weight.Normal)
@@ -759,7 +763,8 @@ class _FloatingPillWindow(QWidget):
         elapsed_w = (fm_small.horizontalAdvance("00:00") + 10.0) if show_elapsed else 0.0
         mic_w = 20.0 if (snap.mic_active or snap.status == BuddyState.LISTENING) else 0.0
         stop_w = 56.0
-        pw = max(216.0, min(460.0, 38.0 + title_w + detail_w + elapsed_w + mic_w + stop_w + 20.0))
+        end_w = 34.0
+        pw = max(254.0, min(500.0, 38.0 + title_w + detail_w + elapsed_w + mic_w + stop_w + end_w + 26.0))
         return (pw, _PILL_HEIGHT)
 
     def step_layout(self, snap: OverlaySnapshot, dt: float) -> bool:
@@ -827,10 +832,42 @@ class _FloatingPillWindow(QWidget):
             self.unsetCursor()
             self.update()
 
+    def _show_context_menu(self, global_pos: Any) -> None:
+        menu = QMenu(self)
+        menu.setStyleSheet(
+            "QMenu { background-color: #141821; color: #F4F6FA; border: 1px solid #364056; border-radius: 8px; padding: 4px; }"
+            "QMenu::item { padding: 6px 14px; border-radius: 5px; }"
+            "QMenu::item:selected { background-color: #FF6233; color: #FFFFFF; }"
+        )
+        stop_act = QAction("⏹ Stop Current Task", menu)
+        stop_act.triggered.connect(self._state.trigger_stop)
+        menu.addAction(stop_act)
+
+        if self._on_hide_overlay is not None:
+            hide_act = QAction("🫥 Hide Overlay", menu)
+            hide_act.triggered.connect(self._on_hide_overlay)
+            menu.addAction(hide_act)
+
+        menu.addSeparator()
+        end_act = QAction("✖ End (Exit SkyBlitz)", menu)
+        end_act.triggered.connect(self._trigger_end_app)
+        menu.addAction(end_act)
+        menu.exec(global_pos)
+
+    def _trigger_end_app(self) -> None:
+        if self._on_end_app is not None:
+            self._on_end_app()
+
     def mousePressEvent(self, event: QMouseEvent) -> None:  # noqa: N802
+        if event.button() == Qt.MouseButton.RightButton:
+            self._show_context_menu(event.globalPosition().toPoint())
+            return
         if event.button() != Qt.MouseButton.LeftButton:
             return
         hit = self._hit_button(event.position())
+        if hit == "end":
+            self._trigger_end_app()
+            return
         if hit == "start":
             if self._on_start is not None:
                 self._on_start()
@@ -849,6 +886,15 @@ class _FloatingPillWindow(QWidget):
         cur_br_x = float(self.x() + self.width())
         cur_br_y = float(self.y() + self.height())
         self._drag_origin = (gp.x(), gp.y(), cur_br_x, cur_br_y)
+
+    def contextMenuEvent(self, event: Any) -> None:  # noqa: N802
+        self._show_context_menu(event.globalPos())
+
+    def closeEvent(self, event: Any) -> None:  # noqa: N802
+        if self._allow_close_app and self._on_end_app is not None:
+            self._allow_close_app = False
+            self._on_end_app()
+        event.accept()
 
     def mouseReleaseEvent(self, _event: QMouseEvent) -> None:  # noqa: N802
         self._drag_origin = None
@@ -902,6 +948,19 @@ class _FloatingPillWindow(QWidget):
 
         # Right-side controls first so we know remaining space for title + detail
         cursor_x = w - 8.0
+
+        # Compact End (✕) button to terminate SkyBlitz completely from the overlay
+        end_d = h - 14.0
+        end_rect = QRectF(cursor_x - end_d, 7.0, end_d, end_d)
+        end_hover = self._hover_btn == "end"
+        p.setPen(QPen(_qcolor(COLOR_CUTAWAY if end_hover else _PILL_BORDER, 0.95), 1.1))
+        p.setBrush(_qcolor(COLOR_CUTAWAY if end_hover else COLOR_BUTTON_BG, 0.96))
+        p.drawEllipse(end_rect)
+        p.setFont(self._font_btn)
+        p.setPen(_qcolor(COLOR_TEXT, 1.0))
+        p.drawText(end_rect, Qt.AlignmentFlag.AlignCenter, "✕")
+        self._btn_boxes["end"] = end_rect
+        cursor_x = end_rect.left() - 6.0
 
         # Dynamic Start / Stop pill button (Start voice when idle, Stop when active)
         is_busy = snap.mic_active or snap.status in (
@@ -1100,6 +1159,8 @@ class QtWindowsOverlay:
         on_confirm: Callable[[bool], None],
         exclude_from_capture: bool = True,
         on_start: Callable[[], None] | None = None,
+        on_end_app: Callable[[], None] | None = None,
+        on_hide_overlay: Callable[[], None] | None = None,
     ) -> None:
         if QApplication.instance() is None:
             raise RuntimeError("QApplication must exist before creating QtWindowsOverlay")
@@ -1107,6 +1168,8 @@ class QtWindowsOverlay:
         win32.ensure_dpi_aware()
         self._on_stop = on_stop
         self._on_start = on_start
+        self._on_end_app = on_end_app
+        self._on_hide_overlay = on_hide_overlay
         self._on_confirm = on_confirm
         self._closed = False
         self._visible = False
@@ -1125,6 +1188,8 @@ class QtWindowsOverlay:
         self._ink_win = _InkCanvasWindow()
         self._pill_win = _FloatingPillWindow(self._state)
         self._pill_win._on_start = self._handle_start
+        self._pill_win._on_end_app = self._handle_end_app
+        self._pill_win._on_hide_overlay = self._handle_hide_overlay
         self._ink_win.set_work_area(work_area)
         self._pill_win.set_work_area(work_area)
         self._ink_win.sync_win32(excluded=exclude_from_capture)
@@ -1145,6 +1210,18 @@ class QtWindowsOverlay:
     def _handle_start(self) -> None:
         if self._on_start is not None:
             self._on_start()
+
+    def _handle_end_app(self) -> None:
+        if self._on_end_app is not None:
+            self._on_end_app()
+
+    def _handle_hide_overlay(self) -> None:
+        if self._on_hide_overlay is not None:
+            self._on_hide_overlay()
+
+    def trigger_end_app(self) -> None:
+        """Programmatically trigger complete SkyBlitz exit from the overlay."""
+        self._handle_end_app()
 
     def _wake_loop(self) -> None:
         if not self._closed:
@@ -1321,6 +1398,7 @@ class QtWindowsOverlay:
             return
         self._closed = True
         self._timer.stop()
+        self._pill_win._allow_close_app = False
         for win in (self._ink_win, self._pill_win):
             try:
                 win.hide()
