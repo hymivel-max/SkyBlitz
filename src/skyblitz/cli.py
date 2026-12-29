@@ -22,3 +22,6 @@ def main(argv: list[str] | None = None) -> int:
 
 
 __all__ = ["build_parser", "entry", "main"]
+
+if __name__ == "__main__":
+    raise SystemExit(main())
