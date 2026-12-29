@@ -14,6 +14,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import json
+import os
 import ssl
 import time
 from dataclasses import dataclass, field
@@ -42,7 +43,8 @@ DEFAULT_RECV_TIMEOUT_S = 60.0
 
 @cache
 def _ssl_context() -> ssl.SSLContext:
-    return ssl.create_default_context(cafile=certifi.where())
+    ca = certifi.where()
+    return ssl.create_default_context(cafile=ca if ca and os.path.isfile(ca) else None)
 
 
 def build_ws_url(base_url: str = DEFAULT_BASE_URL) -> str:

@@ -29,29 +29,31 @@ from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QWidget
 
 
 class QtPalette:
-    """Core SkyBlitz color tokens matching ``Theme.swift``."""
+    """Core SkyBlitz color tokens (midnight obsidian glass & electric accents)."""
 
     # Surfaces
-    BG = "#0B0D12"
-    CARD = "#141821"
-    ELEVATED = "#1B202C"
-    INPUT = "#0F1219"
-    BORDER = "#262D3D"
-    BORDER_STRONG = "#364056"
+    BG = "#07090F"
+    CARD = "#0E131F"
+    ELEVATED = "#151C2C"
+    SURFACE_HOVER = "#1C263B"
+    INPUT = "#0A0E17"
+    BORDER = "#1F2940"
+    BORDER_STRONG = "#2E3D5E"
 
     # Brand & semantic accents
     CANOPY = "#FF6233"
-    CANOPY_HOVER = "#FF7D54"
-    CANOPY_DEEP = "#E34A1C"
-    SKY = "#5E9BFF"
-    HOLD = "#F2A600"
-    LANDED = "#1FA971"
-    CUTAWAY = "#E3365A"
+    CANOPY_HOVER = "#FF7E57"
+    CANOPY_DEEP = "#E04819"
+    SKY = "#38BDF8"
+    SKY_SOFT = "#0D2438"
+    HOLD = "#F59E0B"
+    LANDED = "#10B981"
+    CUTAWAY = "#F43F5E"
 
     # Typography
-    TEXT = "#F4F6FA"
-    TEXT_SECONDARY = "#A4ACBD"
-    TEXT_MUTED = "#6E778A"
+    TEXT = "#F8FAFC"
+    TEXT_SECONDARY = "#94A3B8"
+    TEXT_MUTED = "#64748B"
 
 
 @dataclass(frozen=True)
@@ -66,17 +68,17 @@ class _StateVisual:
 
 
 _STATE_VISUALS: dict[str, _StateVisual] = {
-    "idle": _StateVisual("idle", "Ready", QtPalette.LANDED, "#1FA971", "#11241E", QtPalette.CANOPY_HOVER, QtPalette.CANOPY_DEEP),
-    "ready": _StateVisual("ready", "Ready", QtPalette.LANDED, "#1FA971", "#11241E", QtPalette.CANOPY_HOVER, QtPalette.CANOPY_DEEP),
-    "connecting": _StateVisual("connecting", "Connecting", QtPalette.SKY, QtPalette.SKY, "#132036", "#80B1FF", "#3A74DB"),
-    "listening": _StateVisual("listening", "Listening", QtPalette.SKY, QtPalette.SKY, "#132036", "#7FB0FF", "#3A74DB"),
-    "thinking": _StateVisual("thinking", "Thinking", QtPalette.CANOPY_HOVER, QtPalette.CANOPY, "#2A1814", QtPalette.CANOPY_HOVER, QtPalette.CANOPY_DEEP),
-    "working": _StateVisual("working", "Working", QtPalette.CANOPY, QtPalette.CANOPY, "#2A1814", QtPalette.CANOPY_HOVER, QtPalette.CANOPY_DEEP),
-    "waiting": _StateVisual("waiting", "Waiting", QtPalette.HOLD, QtPalette.HOLD, "#291F0B", "#FFBD38", "#C88200"),
-    "paused": _StateVisual("paused", "Paused", QtPalette.HOLD, QtPalette.HOLD, "#291F0B", "#F2A600", "#B87700"),
-    "done": _StateVisual("done", "Done", QtPalette.LANDED, QtPalette.LANDED, "#11241E", "#3CD296", "#168658"),
-    "error": _StateVisual("error", "Error", QtPalette.CUTAWAY, QtPalette.CUTAWAY, "#2D131C", "#FF5B7D", "#B82243"),
-    "offline": _StateVisual("offline", "Offline", QtPalette.TEXT_MUTED, QtPalette.TEXT_MUTED, QtPalette.ELEVATED, "#555E70", "#353C4A"),
+    "idle": _StateVisual("idle", "Ready", QtPalette.LANDED, QtPalette.LANDED, "#0C2520", QtPalette.CANOPY_HOVER, QtPalette.CANOPY_DEEP),
+    "ready": _StateVisual("ready", "Ready", QtPalette.LANDED, QtPalette.LANDED, "#0C2520", QtPalette.CANOPY_HOVER, QtPalette.CANOPY_DEEP),
+    "connecting": _StateVisual("connecting", "Connecting", QtPalette.SKY, QtPalette.SKY, "#0D2336", "#7DD3FC", "#0284C7"),
+    "listening": _StateVisual("listening", "Listening", QtPalette.SKY, QtPalette.SKY, "#0D2336", "#7DD3FC", "#0284C7"),
+    "thinking": _StateVisual("thinking", "Thinking", QtPalette.CANOPY_HOVER, QtPalette.CANOPY, "#281512", QtPalette.CANOPY_HOVER, QtPalette.CANOPY_DEEP),
+    "working": _StateVisual("working", "Working", QtPalette.CANOPY, QtPalette.CANOPY, "#281512", QtPalette.CANOPY_HOVER, QtPalette.CANOPY_DEEP),
+    "waiting": _StateVisual("waiting", "Waiting", QtPalette.HOLD, QtPalette.HOLD, "#271C0B", "#FBBF24", "#D97706"),
+    "paused": _StateVisual("paused", "Paused", QtPalette.HOLD, QtPalette.HOLD, "#271C0B", "#F59E0B", "#B45309"),
+    "done": _StateVisual("done", "Done", QtPalette.LANDED, QtPalette.LANDED, "#0C2520", "#34D399", "#059669"),
+    "error": _StateVisual("error", "Error", QtPalette.CUTAWAY, QtPalette.CUTAWAY, "#2B111B", "#FB7185", "#BE123C"),
+    "offline": _StateVisual("offline", "Offline", QtPalette.TEXT_MUTED, QtPalette.TEXT_MUTED, QtPalette.ELEVATED, "#64748B", "#334155"),
 }
 
 _STATE_ALIASES: dict[str, str] = {
@@ -124,8 +126,8 @@ _ASSETS_DIR = Path(__file__).resolve().parent / "assets"
 
 @cache
 def _load_logo_pixmap() -> QPixmap | None:
-    """Load the SkyBlitz circular emblem PNG if present in gui/assets/."""
-    for name in ("skyblitz_badge.png", "skyblitz_logo.png"):
+    """Load the SkyBlitz emblem PNG if present in gui/assets/."""
+    for name in ("skyblitz_logo.png", "skyblitz_badge.png"):
         path = _ASSETS_DIR / name
         if path.is_file():
             pm = QPixmap(str(path))
@@ -199,31 +201,62 @@ QWidget {{
     color: {QtPalette.TEXT};
     font-family: "Segoe UI Variable Text", "Segoe UI", "Inter", sans-serif;
     font-size: 13px;
-    selection-background-color: {QtPalette.CANOPY};
+    selection-background-color: rgba(56, 189, 248, 82);
     selection-color: {QtPalette.TEXT};
 }}
 
-QMainWindow, QDialog {{
+QMainWindow, QDialog, QMessageBox {{
     background-color: {QtPalette.BG};
 }}
 
 /* Glassmorphic Cards & Containers */
 #GlassCard {{
-    background-color: rgba(20, 24, 33, 232);
+    background-color: qlineargradient(
+        x1: 0, y1: 0, x2: 0, y2: 1,
+        stop: 0 rgba(21, 28, 44, 215),
+        stop: 1 rgba(14, 19, 31, 238)
+    );
     border: 1px solid {QtPalette.BORDER};
-    border-radius: 14px;
+    border-radius: 16px;
 }}
 
 #GlassCard[elevated="true"] {{
-    background-color: rgba(27, 32, 44, 240);
+    background-color: qlineargradient(
+        x1: 0, y1: 0, x2: 0, y2: 1,
+        stop: 0 rgba(30, 40, 62, 242),
+        stop: 1 rgba(21, 28, 44, 245)
+    );
     border: 1px solid {QtPalette.BORDER_STRONG};
-    border-radius: 14px;
+    border-radius: 16px;
 }}
 
 QFrame[card="true"] {{
     background-color: {QtPalette.CARD};
     border: 1px solid {QtPalette.BORDER};
+    border-radius: 16px;
+}}
+
+QGroupBox {{
+    background-color: {QtPalette.CARD};
+    border: 1px solid {QtPalette.BORDER};
     border-radius: 14px;
+    margin-top: 14px;
+    padding: 14px 12px 12px 12px;
+    font-weight: 600;
+    color: {QtPalette.TEXT};
+}}
+
+QGroupBox::title {{
+    subcontrol-origin: margin;
+    subcontrol-position: top left;
+    left: 14px;
+    padding: 2px 9px;
+    background-color: {QtPalette.ELEVATED};
+    border: 1px solid {QtPalette.BORDER};
+    border-radius: 7px;
+    color: {QtPalette.TEXT_SECONDARY};
+    font-size: 11px;
+    font-weight: 600;
 }}
 
 /* Typography */
@@ -242,8 +275,8 @@ QLabel[role="muted"] {{
 }}
 
 QLabel[role="title"] {{
-    font-size: 16px;
-    font-weight: 600;
+    font-size: 17px;
+    font-weight: 700;
     color: {QtPalette.TEXT};
 }}
 
@@ -256,28 +289,37 @@ QLabel[role="heading"] {{
 /* Pills */
 *[pill="true"] {{
     border-radius: 16px;
-    padding: 4px 12px;
+    padding: 4px 13px;
     background-color: {QtPalette.ELEVATED};
-    border: 1px solid {QtPalette.BORDER};
+    border: 1px solid {QtPalette.BORDER_STRONG};
 }}
 
-/* Buttons */
+/* Modern Pill & Glass Buttons */
 QPushButton {{
-    background-color: {QtPalette.ELEVATED};
+    background-color: qlineargradient(
+        x1: 0, y1: 0, x2: 0, y2: 1,
+        stop: 0 #192236,
+        stop: 1 {QtPalette.ELEVATED}
+    );
     color: {QtPalette.TEXT};
-    border: 1px solid {QtPalette.BORDER};
-    border-radius: 10px;
-    padding: 7px 14px;
-    font-weight: 500;
+    border: 1px solid {QtPalette.BORDER_STRONG};
+    border-radius: 15px;
+    padding: 7px 16px;
+    font-weight: 600;
 }}
 
 QPushButton:hover {{
-    background-color: #232A3A;
-    border-color: {QtPalette.BORDER_STRONG};
+    background-color: qlineargradient(
+        x1: 0, y1: 0, x2: 0, y2: 1,
+        stop: 0 #222F4A,
+        stop: 1 {QtPalette.SURFACE_HOVER}
+    );
+    border-color: rgba(56, 189, 248, 125);
 }}
 
 QPushButton:pressed {{
     background-color: {QtPalette.INPUT};
+    border-color: {QtPalette.SKY};
 }}
 
 QPushButton:disabled {{
@@ -287,14 +329,24 @@ QPushButton:disabled {{
 }}
 
 QPushButton[variant="primary"], QPushButton#PrimaryButton {{
-    background-color: {QtPalette.CANOPY};
-    color: {QtPalette.TEXT};
-    border: 1px solid {QtPalette.CANOPY_HOVER};
-    font-weight: 600;
+    background-color: qlineargradient(
+        x1: 0, y1: 0, x2: 1, y2: 1,
+        stop: 0 {QtPalette.CANOPY_HOVER},
+        stop: 1 {QtPalette.CANOPY}
+    );
+    color: #FFFFFF;
+    border: 1px solid rgba(255, 178, 152, 125);
+    border-radius: 15px;
+    font-weight: 700;
 }}
 
 QPushButton[variant="primary"]:hover, QPushButton#PrimaryButton:hover {{
-    background-color: {QtPalette.CANOPY_HOVER};
+    background-color: qlineargradient(
+        x1: 0, y1: 0, x2: 1, y2: 1,
+        stop: 0 #FF9470,
+        stop: 1 {QtPalette.CANOPY_HOVER}
+    );
+    border-color: rgba(255, 214, 200, 160);
 }}
 
 QPushButton[variant="primary"]:pressed, QPushButton#PrimaryButton:pressed {{
@@ -302,9 +354,22 @@ QPushButton[variant="primary"]:pressed, QPushButton#PrimaryButton:pressed {{
     border-color: {QtPalette.CANOPY_DEEP};
 }}
 
+QPushButton[variant="sky"] {{
+    background-color: rgba(56, 189, 248, 28);
+    color: {QtPalette.SKY};
+    border: 1px solid rgba(56, 189, 248, 115);
+}}
+
+QPushButton[variant="sky"]:hover {{
+    background-color: rgba(56, 189, 248, 52);
+    color: {QtPalette.TEXT};
+    border-color: {QtPalette.SKY};
+}}
+
 QPushButton[variant="ghost"] {{
     background-color: transparent;
     border: 1px solid transparent;
+    border-radius: 14px;
     color: {QtPalette.TEXT_SECONDARY};
 }}
 
@@ -314,44 +379,95 @@ QPushButton[variant="ghost"]:hover {{
     border-color: {QtPalette.BORDER};
 }}
 
+QPushButton[variant="ghost"]:pressed {{
+    background-color: rgba(255, 255, 255, 22);
+}}
+
 QPushButton[variant="danger"] {{
-    background-color: rgba(227, 54, 90, 38);
-    color: #FF7894;
-    border: 1px solid rgba(227, 54, 90, 120);
+    background-color: rgba(244, 63, 94, 34);
+    color: #FDA4AF;
+    border: 1px solid rgba(244, 63, 94, 125);
 }}
 
 QPushButton[variant="danger"]:hover {{
     background-color: {QtPalette.CUTAWAY};
-    color: {QtPalette.TEXT};
+    color: #FFFFFF;
+    border-color: #FB7185;
+}}
+
+QPushButton[variant="danger"]:pressed {{
+    background-color: #BE123C;
 }}
 
 QPushButton[pill="true"] {{
     border-radius: 16px;
-    padding: 5px 14px;
+    padding: 6px 16px;
+}}
+
+QToolButton {{
+    background-color: transparent;
+    color: {QtPalette.TEXT_SECONDARY};
+    border: 1px solid transparent;
+    border-radius: 10px;
+    padding: 5px 8px;
+}}
+
+QToolButton:hover {{
+    background-color: {QtPalette.SURFACE_HOVER};
+    color: {QtPalette.TEXT};
+    border-color: {QtPalette.BORDER};
 }}
 
 /* Inputs */
-QLineEdit, QTextEdit, QPlainTextEdit, QSpinBox {{
+QLineEdit, QTextEdit, QPlainTextEdit, QSpinBox, QDoubleSpinBox {{
     background-color: {QtPalette.INPUT};
     color: {QtPalette.TEXT};
     border: 1px solid {QtPalette.BORDER};
-    border-radius: 10px;
-    padding: 7px 11px;
-    selection-background-color: {QtPalette.CANOPY};
+    border-radius: 11px;
+    padding: 8px 12px;
+    selection-background-color: rgba(56, 189, 248, 82);
+    selection-color: {QtPalette.TEXT};
 }}
 
-QLineEdit:hover, QTextEdit:hover, QPlainTextEdit:hover {{
+QLineEdit:hover, QTextEdit:hover, QPlainTextEdit:hover, QSpinBox:hover, QDoubleSpinBox:hover {{
     border-color: {QtPalette.BORDER_STRONG};
+    background-color: #0C111C;
 }}
 
-QLineEdit:focus, QTextEdit:focus, QPlainTextEdit:focus {{
+QLineEdit:focus, QTextEdit:focus, QPlainTextEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus {{
     border: 1px solid {QtPalette.SKY};
-    background-color: #11151E;
+    background-color: #0E1523;
 }}
 
-QLineEdit:disabled, QTextEdit:disabled {{
+QLineEdit:disabled, QTextEdit:disabled, QPlainTextEdit:disabled, QSpinBox:disabled, QDoubleSpinBox:disabled {{
     color: {QtPalette.TEXT_MUTED};
     background-color: {QtPalette.BG};
+    border-color: #161E30;
+}}
+
+QSpinBox::up-button, QSpinBox::down-button,
+QDoubleSpinBox::up-button, QDoubleSpinBox::down-button {{
+    subcontrol-origin: border;
+    width: 18px;
+    border: none;
+    background: transparent;
+    margin-right: 4px;
+}}
+
+QSpinBox::up-arrow, QDoubleSpinBox::up-arrow {{
+    width: 0px;
+    height: 0px;
+    border-left: 4px solid transparent;
+    border-right: 4px solid transparent;
+    border-bottom: 5px solid {QtPalette.TEXT_SECONDARY};
+}}
+
+QSpinBox::down-arrow, QDoubleSpinBox::down-arrow {{
+    width: 0px;
+    height: 0px;
+    border-left: 4px solid transparent;
+    border-right: 4px solid transparent;
+    border-top: 5px solid {QtPalette.TEXT_SECONDARY};
 }}
 
 /* ComboBox */
@@ -359,68 +475,70 @@ QComboBox {{
     background-color: {QtPalette.INPUT};
     color: {QtPalette.TEXT};
     border: 1px solid {QtPalette.BORDER};
-    border-radius: 10px;
-    padding: 6px 28px 6px 11px;
+    border-radius: 11px;
+    padding: 7px 30px 7px 12px;
     min-height: 20px;
 }}
 
 QComboBox:hover {{
     border-color: {QtPalette.BORDER_STRONG};
+    background-color: #0C111C;
 }}
 
 QComboBox:focus, QComboBox:on {{
     border-color: {QtPalette.SKY};
+    background-color: #0E1523;
 }}
 
 QComboBox::drop-down {{
     subcontrol-origin: padding;
     subcontrol-position: top right;
-    width: 24px;
+    width: 26px;
     border: none;
     background: transparent;
 }}
 
 QComboBox::down-arrow {{
-    width: 8px;
-    height: 8px;
-    border-left: 2px solid {QtPalette.TEXT_SECONDARY};
-    border-bottom: 2px solid {QtPalette.TEXT_SECONDARY};
-    margin-right: 8px;
-    margin-bottom: 3px;
+    width: 0px;
+    height: 0px;
+    border-left: 4px solid transparent;
+    border-right: 4px solid transparent;
+    border-top: 5px solid {QtPalette.TEXT_SECONDARY};
+    margin-right: 10px;
 }}
 
 QComboBox QAbstractItemView {{
     background-color: {QtPalette.ELEVATED};
     color: {QtPalette.TEXT};
     border: 1px solid {QtPalette.BORDER_STRONG};
-    border-radius: 10px;
-    padding: 4px;
+    border-radius: 12px;
+    padding: 6px;
     outline: none;
-    selection-background-color: rgba(94, 155, 255, 56);
+    selection-background-color: rgba(56, 189, 248, 48);
     selection-color: {QtPalette.TEXT};
 }}
 
-/* CheckBox */
-QCheckBox {{
-    spacing: 8px;
+/* CheckBox & RadioButton */
+QCheckBox, QRadioButton {{
+    spacing: 9px;
     color: {QtPalette.TEXT};
     background-color: transparent;
 }}
 
-QCheckBox:disabled {{
+QCheckBox:disabled, QRadioButton:disabled {{
     color: {QtPalette.TEXT_MUTED};
 }}
 
 QCheckBox::indicator {{
-    width: 17px;
-    height: 17px;
-    border-radius: 5px;
+    width: 18px;
+    height: 18px;
+    border-radius: 6px;
     border: 1px solid {QtPalette.BORDER_STRONG};
     background-color: {QtPalette.INPUT};
 }}
 
 QCheckBox::indicator:hover {{
-    border-color: {QtPalette.CANOPY};
+    border-color: {QtPalette.SKY};
 }}
 
 QCheckBox::indicator:checked {{
@@ -432,73 +550,167 @@ QCheckBox::indicator:checked:hover {{
     background-color: {QtPalette.CANOPY_HOVER};
 }}
 
-/* Tabs */
+QRadioButton::indicator {{
+    width: 17px;
+    height: 17px;
+    border-radius: 9px;
+    border: 1px solid {QtPalette.BORDER_STRONG};
+    background-color: {QtPalette.INPUT};
+}}
+
+QRadioButton::indicator:hover {{
+    border-color: {QtPalette.SKY};
+}}
+
+QRadioButton::indicator:checked {{
+    background-color: {QtPalette.SKY};
+    border: 4px solid {QtPalette.ELEVATED};
+}}
+
+/* Sleek Tab Bars */
 QTabWidget::pane {{
     background-color: {QtPalette.CARD};
     border: 1px solid {QtPalette.BORDER};
-    border-radius: 14px;
+    border-radius: 16px;
     top: -1px;
-    padding: 8px;
+    padding: 10px;
 }}
 
 QTabBar {{
     background-color: transparent;
+    qproperty-drawBase: 0;
 }}
 
 QTabBar::tab {{
     background-color: transparent;
     color: {QtPalette.TEXT_SECONDARY};
     border: 1px solid transparent;
-    border-radius: 10px;
-    padding: 7px 14px;
-    margin-right: 4px;
-    margin-bottom: 6px;
+    border-radius: 12px;
+    padding: 8px 16px;
+    margin: 0px 6px 8px 0px;
     font-weight: 500;
 }}
 
 QTabBar::tab:hover {{
     color: {QtPalette.TEXT};
-    background-color: rgba(255, 255, 255, 12);
+    background-color: rgba(56, 189, 248, 18);
+    border-color: rgba(56, 189, 248, 45);
 }}
 
 QTabBar::tab:selected {{
-    background-color: {QtPalette.ELEVATED};
+    background-color: qlineargradient(
+        x1: 0, y1: 0, x2: 0, y2: 1,
+        stop: 0 #1B253B,
+        stop: 1 {QtPalette.ELEVATED}
+    );
     color: {QtPalette.TEXT};
-    border: 1px solid {QtPalette.BORDER_STRONG};
+    border: 1px solid rgba(56, 189, 248, 110);
     font-weight: 600;
 }}
 
-/* ScrollBars */
+/* Lists, ScrollAreas, Progress & Splitters */
+QScrollArea {{
+    background-color: transparent;
+    border: none;
+}}
+
+QAbstractScrollArea::corner {{
+    background: transparent;
+    border: none;
+}}
+
+QListWidget {{
+    background-color: {QtPalette.INPUT};
+    color: {QtPalette.TEXT};
+    border: 1px solid {QtPalette.BORDER};
+    border-radius: 12px;
+    padding: 6px;
+    outline: none;
+}}
+
+QListWidget::item {{
+    border-radius: 8px;
+    padding: 7px 10px;
+    margin: 1px 0px;
+}}
+
+QListWidget::item:hover {{
+    background-color: rgba(255, 255, 255, 12);
+}}
+
+QListWidget::item:selected {{
+    background-color: rgba(56, 189, 248, 40);
+    color: {QtPalette.TEXT};
+    border: 1px solid rgba(56, 189, 248, 95);
+}}
+
+QProgressBar {{
+    background-color: {QtPalette.INPUT};
+    border: 1px solid {QtPalette.BORDER};
+    border-radius: 4px;
+    min-height: 7px;
+    max-height: 7px;
+    text-align: center;
+    color: transparent;
+}}
+
+QProgressBar::chunk {{
+    background-color: qlineargradient(
+        x1: 0, y1: 0, x2: 1, y2: 0,
+        stop: 0 {QtPalette.SKY},
+        stop: 1 {QtPalette.CANOPY}
+    );
+    border-radius: 3px;
+}}
+
+QSplitter::handle {{
+    background-color: {QtPalette.BORDER};
+    border-radius: 1px;
+}}
+
+QSplitter::handle:hover {{
+    background-color: {QtPalette.SKY};
+}}
+
+/* Clean ScrollBars */
 QScrollBar:vertical {{
     background: transparent;
-    width: 8px;
+    width: 7px;
     margin: 4px 1px 4px 1px;
 }}
 
 QScrollBar::handle:vertical {{
-    background: {QtPalette.BORDER_STRONG};
+    background: rgba(148, 163, 184, 65);
     border-radius: 3px;
-    min-height: 28px;
+    min-height: 32px;
 }}
 
 QScrollBar::handle:vertical:hover {{
-    background: {QtPalette.TEXT_MUTED};
+    background: rgba(56, 189, 248, 145);
+}}
+
+QScrollBar::handle:vertical:pressed {{
+    background: {QtPalette.SKY};
 }}
 
 QScrollBar:horizontal {{
     background: transparent;
-    height: 8px;
+    height: 7px;
     margin: 1px 4px 1px 4px;
 }}
 
 QScrollBar::handle:horizontal {{
-    background: {QtPalette.BORDER_STRONG};
+    background: rgba(148, 163, 184, 65);
     border-radius: 3px;
-    min-width: 28px;
+    min-width: 32px;
 }}
 
 QScrollBar::handle:horizontal:hover {{
-    background: {QtPalette.TEXT_MUTED};
+    background: rgba(56, 189, 248, 145);
+}}
+
+QScrollBar::handle:horizontal:pressed {{
+    background: {QtPalette.SKY};
 }}
 
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical,
@@ -516,26 +728,32 @@ QToolTip {{
     background-color: {QtPalette.ELEVATED};
     color: {QtPalette.TEXT};
     border: 1px solid {QtPalette.BORDER_STRONG};
-    border-radius: 8px;
-    padding: 5px 9px;
+    border-radius: 9px;
+    padding: 6px 10px;
 }}
 
 QMenu {{
     background-color: {QtPalette.ELEVATED};
     color: {QtPalette.TEXT};
     border: 1px solid {QtPalette.BORDER_STRONG};
-    border-radius: 10px;
-    padding: 5px;
+    border-radius: 12px;
+    padding: 6px;
 }}
 
 QMenu::item {{
-    padding: 6px 16px;
-    border-radius: 6px;
+    padding: 7px 16px;
+    border-radius: 7px;
 }}
 
 QMenu::item:selected {{
-    background-color: rgba(255, 98, 51, 56);
+    background-color: rgba(56, 189, 248, 42);
     color: {QtPalette.TEXT};
+}}
+
+QMenu::separator {{
+    height: 1px;
+    background: {QtPalette.BORDER};
+    margin: 4px 8px;
 }}
 """
 
@@ -602,7 +820,8 @@ class AnimatedDropWidget(QWidget):
 
         w = float(self.width())
         h = float(self.height())
-        base_r = min(w, h) * 0.27
+        side = min(w, h)
+        base_r = side * 0.27
         cx = w * 0.5
         cy = h * 0.5
         t = self._phase
@@ -646,22 +865,46 @@ class AnimatedDropWidget(QWidget):
             aura_alpha = 32
 
         center = QPointF(cx + dx, cy + dy)
+        logo = _load_logo_pixmap()
 
-        # Outer glowing aura
-        aura_r = base_r * (1.85 if st != "offline" else 1.45) * scale
+        # Subtle state-colored outer glowing aura
+        aura_r = min(side * 0.495, base_r * (1.82 if st != "offline" else 1.45) * scale)
         aura_grad = QRadialGradient(center, aura_r)
         aura_grad.setColorAt(0.0, _with_alpha(self._cur_glow, aura_alpha))
-        aura_grad.setColorAt(0.58, _with_alpha(self._cur_glow, int(aura_alpha * 0.35)))
+        aura_grad.setColorAt(0.56, _with_alpha(self._cur_glow, int(aura_alpha * 0.36)))
         aura_grad.setColorAt(1.0, _with_alpha(self._cur_glow, 0))
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(aura_grad)
         p.drawEllipse(center, aura_r, aura_r)
 
+        if logo is not None:
+            halo_r = min(side * 0.455, side * 0.425 * scale)
+
+            # Deep obsidian glass backing behind emblem
+            disc_grad = QRadialGradient(center, halo_r)
+            disc_grad.setColorAt(0.0, _with_alpha(QtPalette.ELEVATED, 195 if st != "offline" else 120))
+            disc_grad.setColorAt(0.78, _with_alpha(QtPalette.CARD, 175 if st != "offline" else 100))
+            disc_grad.setColorAt(1.0, _with_alpha(QtPalette.BG, 80))
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(disc_grad)
+            p.drawEllipse(center, halo_r, halo_r)
+
+            # Animated glowing state halo ring
+            halo_speed = 4.2 if st in ("listening", "thinking", "working", "connecting") else 2.2
+            halo_pulse = 0.74 + 0.26 * math.sin(t * halo_speed)
+            glow_alpha = int((95 if st != "offline" else 30) * halo_pulse)
+            ring_alpha = int((215 if st != "offline" else 85) * halo_pulse)
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.setPen(QPen(_with_alpha(self._cur_glow, glow_alpha), max(2.4, side * 0.075)))
+            p.drawEllipse(center, halo_r, halo_r)
+            p.setPen(QPen(_with_alpha(self._cur_glow, ring_alpha), max(1.2, side * 0.032)))
+            p.drawEllipse(center, halo_r, halo_r)
+
         # State background rings (listening rings / done burst)
         if st == "listening":
             for idx in range(2):
                 prog = (t * 0.85 + idx * 0.5) % 1.0
-                ring_r = base_r * (1.05 + prog * 0.90)
+                ring_r = side * (0.28 + prog * 0.19)
                 ring_alpha = int((1.0 - prog) * 180)
                 pen = QPen(_with_alpha(QtPalette.SKY, ring_alpha), max(1.4, base_r * 0.11))
                 p.setPen(pen)
@@ -670,7 +913,7 @@ class AnimatedDropWidget(QWidget):
         elif st == "done":
             burst_prog = min(1.0, age * 1.4)
             if burst_prog < 1.0:
-                burst_r = base_r * (0.95 + burst_prog * 1.05)
+                burst_r = side * (0.28 + burst_prog * 0.19)
                 burst_alpha = int((1.0 - burst_prog) * 210)
                 pen = QPen(_with_alpha(QtPalette.LANDED, burst_alpha), max(1.6, base_r * 0.13))
                 p.setPen(pen)
@@ -679,95 +922,90 @@ class AnimatedDropWidget(QWidget):
 
         # Rotating progress arc for thinking / working / connecting
         if st in ("thinking", "working", "connecting"):
-            arc_r = base_r * 1.48
+            arc_r = side * 0.435
             arc_rect = QRectF(center.x() - arc_r, center.y() - arc_r, arc_r * 2.0, arc_r * 2.0)
             rot_deg = (t * (250.0 if st == "working" else 170.0)) % 360.0
             span_deg = 120.0 if st == "working" else 95.0
 
             arc_color = QColor(QtPalette.SKY if st == "connecting" else QtPalette.CANOPY_HOVER)
-            arc_pen = QPen(_with_alpha(arc_color, 210), max(1.8, base_r * 0.14))
+            arc_pen = QPen(_with_alpha(arc_color, 215), max(1.8, base_r * 0.14))
             arc_pen.setCapStyle(Qt.PenCapStyle.RoundCap)
             p.setPen(arc_pen)
             p.setBrush(Qt.BrushStyle.NoBrush)
             p.drawArc(arc_rect, int(-rot_deg * 16), int(-span_deg * 16))
 
             # Subtle opposing trail arc
-            trail_pen = QPen(_with_alpha(arc_color, 75), max(1.2, base_r * 0.10))
+            trail_pen = QPen(_with_alpha(arc_color, 78), max(1.2, base_r * 0.10))
             trail_pen.setCapStyle(Qt.PenCapStyle.RoundCap)
             p.setPen(trail_pen)
             p.drawArc(arc_rect, int(-(rot_deg + 180.0) * 16), int(-55.0 * 16))
 
-        # SkyBlitz circular logo emblem (fallback to teardrop vector if asset missing)
-        r = base_r * scale
-        logo = _load_logo_pixmap()
+        # SkyBlitz transparent emblem (fallback to teardrop vector ONLY if no PNG exists)
         if logo is not None:
-            badge_r = r * 1.42
-            target = QRectF(center.x() - badge_r, center.y() - badge_r, badge_r * 2.0, badge_r * 2.0)
+            dpr = max(1.0, float(self.devicePixelRatioF()))
+            logo_extent = min(side * 0.86, side * 0.82 * scale)
+            px_side = max(1, round(logo_extent * dpr))
+            scaled = logo.scaled(
+                px_side,
+                px_side,
+                Qt.AspectRatioMode.KeepAspectRatio,
+                Qt.TransformationMode.SmoothTransformation,
+            )
+            scaled.setDevicePixelRatio(dpr)
+            disp_w = scaled.width() / dpr
+            disp_h = scaled.height() / dpr
+
             p.save()
             p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
-            clip = QPainterPath()
-            clip.addEllipse(target)
-            p.setClipPath(clip)
             if st == "offline":
-                p.setOpacity(0.55)
-            p.drawPixmap(target.toRect(), logo)
-            # Sweeping shimmer highlight across emblem during thinking / working
-            if st in ("thinking", "working"):
-                sweep = ((t * 1.15) % 1.4) - 0.2
-                sx = center.x() + (sweep - 0.5) * badge_r * 2.6
-                shimmer_grad = QLinearGradient(sx - badge_r * 0.6, center.y() - badge_r, sx + badge_r * 0.6, center.y() + badge_r)
-                shimmer_grad.setColorAt(0.0, QColor(255, 255, 255, 0))
-                shimmer_grad.setColorAt(0.5, QColor(255, 255, 255, 100))
-                shimmer_grad.setColorAt(1.0, QColor(255, 255, 255, 0))
-                p.fillRect(target, shimmer_grad)
+                p.setOpacity(0.52)
+            p.drawPixmap(QPointF(center.x() - disp_w * 0.5, center.y() - disp_h * 0.5), scaled)
             p.restore()
-            rim_pen = QPen(_with_alpha(self._cur_glow, 190 if st != "offline" else 80), max(1.2, r * 0.10))
-            p.setPen(rim_pen)
-            p.setBrush(Qt.BrushStyle.NoBrush)
-            p.drawEllipse(center, badge_r, badge_r)
-        else:
-            drop_path = _build_teardrop_path(center.x(), center.y(), r)
+            return
 
-            body_grad = QRadialGradient(
-                QPointF(center.x() - r * 0.25, center.y() - r * 0.28),
-                r * 1.55,
-            )
-            body_grad.setColorAt(0.0, self._cur_hi)
-            body_grad.setColorAt(0.65, self._cur_lo)
-            body_grad.setColorAt(1.0, self._cur_lo.darker(135))
+        r = base_r * scale
+        drop_path = _build_teardrop_path(center.x(), center.y(), r)
 
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(body_grad)
-            p.drawPath(drop_path)
+        body_grad = QRadialGradient(
+            QPointF(center.x() - r * 0.25, center.y() - r * 0.28),
+            r * 1.55,
+        )
+        body_grad.setColorAt(0.0, self._cur_hi)
+        body_grad.setColorAt(0.65, self._cur_lo)
+        body_grad.setColorAt(1.0, self._cur_lo.darker(135))
 
-            if st in ("thinking", "working"):
-                p.save()
-                p.setClipPath(drop_path)
-                sweep = ((t * 1.15) % 1.4) - 0.2
-                sx = center.x() + (sweep - 0.5) * r * 2.8
-                shimmer_grad = QLinearGradient(sx - r * 0.7, center.y() - r, sx + r * 0.7, center.y() + r)
-                shimmer_grad.setColorAt(0.0, QColor(255, 255, 255, 0))
-                shimmer_grad.setColorAt(0.5, QColor(255, 255, 255, 110))
-                shimmer_grad.setColorAt(1.0, QColor(255, 255, 255, 0))
-                p.fillPath(drop_path, shimmer_grad)
-                p.restore()
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(body_grad)
+        p.drawPath(drop_path)
 
-            rim_alpha = 70 if st == "offline" else 135
-            rim_pen = QPen(QColor(255, 255, 255, rim_alpha), max(1.0, r * 0.08))
-            p.setPen(rim_pen)
-            p.setBrush(Qt.BrushStyle.NoBrush)
-            p.drawPath(drop_path)
-
+        if st in ("thinking", "working"):
             p.save()
-            p.translate(center.x() - r * 0.26, center.y() + r * 0.04)
-            p.rotate(-22.0)
-            spec_alpha = 85 if st == "offline" else 185
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(QColor(255, 255, 255, spec_alpha))
-            p.drawEllipse(QRectF(-r * 0.14, -r * 0.30, r * 0.28, r * 0.54))
+            p.setClipPath(drop_path)
+            sweep = ((t * 1.15) % 1.4) - 0.2
+            sx = center.x() + (sweep - 0.5) * r * 2.8
+            shimmer_grad = QLinearGradient(sx - r * 0.7, center.y() - r, sx + r * 0.7, center.y() + r)
+            shimmer_grad.setColorAt(0.0, QColor(255, 255, 255, 0))
+            shimmer_grad.setColorAt(0.5, QColor(255, 255, 255, 110))
+            shimmer_grad.setColorAt(1.0, QColor(255, 255, 255, 0))
+            p.fillPath(drop_path, shimmer_grad)
             p.restore()
 
-        # State foreground glyphs
+        rim_alpha = 70 if st == "offline" else 135
+        rim_pen = QPen(QColor(255, 255, 255, rim_alpha), max(1.0, r * 0.08))
+        p.setPen(rim_pen)
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.drawPath(drop_path)
+
+        p.save()
+        p.translate(center.x() - r * 0.26, center.y() + r * 0.04)
+        p.rotate(-22.0)
+        spec_alpha = 85 if st == "offline" else 185
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(255, 255, 255, spec_alpha))
+        p.drawEllipse(QRectF(-r * 0.14, -r * 0.30, r * 0.28, r * 0.54))
+        p.restore()
+
+        # Fallback state foreground glyphs
         if st in ("waiting", "paused"):
             bar_w = max(1.8, r * 0.17)
             bar_h = r * 0.56
@@ -1069,18 +1307,30 @@ def create_tray_icon(state: str = "ready") -> QIcon:
 
     logo = _load_logo_pixmap()
     if logo is not None:
-        badge_rect = QRectF(3.0, 3.0, 56.0, 56.0)
-        clip = QPainterPath()
-        clip.addEllipse(badge_rect)
+        badge_center = QPointF(31.0, 31.0)
+        badge_r = 26.5
+
+        bg_grad = QRadialGradient(badge_center, badge_r)
+        bg_grad.setColorAt(0.0, QColor(QtPalette.ELEVATED))
+        bg_grad.setColorAt(1.0, QColor(QtPalette.BG))
+        p.setPen(QPen(QColor(vis.accent), 2.2))
+        p.setBrush(bg_grad)
+        p.drawEllipse(badge_center, badge_r, badge_r)
+
+        scaled = logo.scaled(
+            54,
+            54,
+            Qt.AspectRatioMode.KeepAspectRatio,
+            Qt.TransformationMode.SmoothTransformation,
+        )
         p.save()
-        p.setClipPath(clip)
         if vis.key == "offline":
             p.setOpacity(0.55)
-        p.drawPixmap(badge_rect.toRect(), logo)
+        p.drawPixmap(
+            QPointF(badge_center.x() - scaled.width() * 0.5, badge_center.y() - scaled.height() * 0.5),
+            scaled,
+        )
         p.restore()
-        p.setPen(QPen(QColor(vis.accent), 2.2))
-        p.setBrush(Qt.BrushStyle.NoBrush)
-        p.drawEllipse(badge_rect)
     else:
         bg_rect = QRectF(3.0, 3.0, 58.0, 58.0)
         bg_grad = QLinearGradient(bg_rect.topLeft(), bg_rect.bottomRight())
@@ -1204,6 +1454,7 @@ __all__ = [
     "VoiceWaveformWidget",
     "PulsingDot",
     "StatusPillWidget",
+    "create_app_icon",
     "create_tray_icon",
     "apply_dark_titlebar",
     "set_exclude_from_capture",

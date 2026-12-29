@@ -2,7 +2,7 @@
 
 Allows importing, validating, enabling/disabling, and seamlessly switching
 between multiple user-defined ``skill.md`` instruction sets stored under
-``%LOCALAPPDATA%\\Freefall\\skills`` (or a custom directory).
+``%LOCALAPPDATA%\\SkyBlitz\\skills`` (or ``~/.skyblitz/skills`` / a custom directory).
 """
 
 from __future__ import annotations
@@ -21,8 +21,11 @@ _FRONTMATTER_RE = re.compile(r"\A---\s*\r?\n(.*?)\r?\n---\s*\r?\n?", re.DOTALL)
 
 
 def default_skills_dir() -> Path:
-    base = os.environ.get("LOCALAPPDATA") or str(Path.home() / ".freefall")
-    return Path(base) / "Freefall" / "skills"
+    """Return the default SkyBlitz skills directory."""
+    base = (os.environ.get("LOCALAPPDATA") or "").strip()
+    if base:
+        return Path(base) / "SkyBlitz" / "skills"
+    return Path.home() / ".skyblitz" / "skills"
 
 
 @dataclass(frozen=True)

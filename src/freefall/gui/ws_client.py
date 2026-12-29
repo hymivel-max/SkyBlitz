@@ -80,11 +80,19 @@ def probe_dependencies() -> dict[str, tuple[bool, str]]:
     )
     out: dict[str, tuple[bool, str]] = {}
     for label, mod_name, purpose in checks:
+        ok = False
         try:
             spec = importlib.util.find_spec(mod_name)
+            ok = spec is not None
         except Exception:
-            spec = None
-        if spec is not None:
+            ok = False
+        if not ok:
+            try:
+                importlib.import_module(mod_name)
+                ok = True
+            except Exception:
+                ok = False
+        if ok:
             out[label] = (True, f"installed — {purpose}")
         else:
             out[label] = (False, f"missing — {purpose}")

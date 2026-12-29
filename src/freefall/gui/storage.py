@@ -1,6 +1,6 @@
 """Windows persistence and DPAPI-encrypted API key storage for SkyBlitz GUI.
 
-Data directory: ``%LOCALAPPDATA%\\Freefall\\`` on Windows (fallback ``~/.freefall/``),
+Data directory: ``%LOCALAPPDATA%\\SkyBlitz\\`` on Windows (fallback ``~/.skyblitz/``),
 hardened with ``freefall.private_dir.ensure_private_dir``.
 
 API keys are NEVER written in plaintext: on Windows they are encrypted using
@@ -14,6 +14,8 @@ from __future__ import annotations
 import base64
 import json
 import os
+import shutil
+import ssl
 import sys
 import tempfile
 import time
@@ -280,6 +282,32 @@ def _is_loopback_host(host: str | None) -> bool:
     return name in ("localhost", "127.0.0.1", "::1")
 
 
+def _provider_ssl_context(*, trust_env: bool = True) -> ssl.SSLContext:
+    """Return an SSLContext for httpx without failing when certifi CA file is absent."""
+    if trust_env:
+        env_file = (os.environ.get("SSL_CERT_FILE") or "").strip()
+        if env_file and os.path.isfile(env_file):
+            try:
+                return ssl.create_default_context(cafile=env_file)
+            except OSError:
+                pass
+        env_dir = (os.environ.get("SSL_CERT_DIR") or "").strip()
+        if env_dir and os.path.isdir(env_dir):
+            try:
+                return ssl.create_default_context(capath=env_dir)
+            except OSError:
+                pass
+    try:
+        import certifi
+
+        ca = certifi.where()
+        if ca and os.path.isfile(ca):
+            return ssl.create_default_context(cafile=ca)
+    except (ImportError, OSError):
+        pass
+    return ssl.create_default_context()
+
+
 def test_provider_connection(
     provider_id: str,
     model: str = "",
@@ -341,6 +369,7 @@ def test_provider_connection(
             timeout=max(0.5, float(timeout)),
             follow_redirects=True,
             trust_env=not is_local,
+            verify=_provider_ssl_context(trust_env=not is_local),
         ) as client:
             resp = client.get(probe_url, headers=headers)
         elapsed_ms = (time.perf_counter() - t0) * 1000.0
@@ -420,6 +449,7 @@ def warm_provider_origin(
             timeout=max(0.5, float(timeout)),
             follow_redirects=False,
             trust_env=not is_local,
+            verify=_provider_ssl_context(trust_env=not is_local),
         ) as client:
             client.head(origin)
         return True, (time.perf_counter() - t0) * 1000.0
@@ -429,25 +459,99 @@ def warm_provider_origin(
 
 # --------------------------------------------------------------- Paths & atomic IO
 
+_LEGACY_MIGRATED_MARKER = ".freefall_migrated"
+_MIGRATED_FILES = ("gui_settings.json", "gui_keys.dpapi.json", "gui_history.json")
+
+
+def _copy_missing_tree(src_dir: Path, dst_dir: Path) -> None:
+    """Copy missing files from *src_dir* into *dst_dir* without overwriting existing ones."""
+    if src_dir.is_symlink() or not src_dir.is_dir():
+        return
+    for root, _dirs, files in os.walk(src_dir, followlinks=False):
+        root_path = Path(root)
+        target_sub = dst_dir / root_path.relative_to(src_dir)
+        try:
+            target_sub.mkdir(parents=True, exist_ok=True)
+        except OSError:
+            continue
+        for name in files:
+            src_file = root_path / name
+            dst_file = target_sub / name
+            if src_file.is_symlink() or not src_file.is_file() or dst_file.exists() or dst_file.is_symlink():
+                continue
+            try:
+                shutil.copy2(src_file, dst_file)
+            except OSError:
+                continue
+
+
+def _legacy_data_dir_for(target_dir: Path) -> Path | None:
+    if target_dir.name == "SkyBlitz":
+        return target_dir.parent / "Freefall"
+    if target_dir.name == ".skyblitz":
+        return target_dir.parent / ".freefall"
+    return None
+
+
+def _migrate_legacy_data_dir(target_dir: Path) -> None:
+    """One-time safe copy of legacy Freefall GUI files and skills into *target_dir*."""
+    marker = target_dir / _LEGACY_MIGRATED_MARKER
+    if marker.exists():
+        return
+    legacy_dir = _legacy_data_dir_for(target_dir)
+    if legacy_dir is None or legacy_dir.is_symlink() or not legacy_dir.is_dir():
+        return
+    try:
+        if legacy_dir.resolve() == target_dir.resolve():
+            return
+    except OSError:
+        pass
+
+    for filename in _MIGRATED_FILES:
+        src = legacy_dir / filename
+        dst = target_dir / filename
+        if src.is_symlink() or not src.is_file() or dst.exists() or dst.is_symlink():
+            continue
+        try:
+            shutil.copy2(src, dst)
+        except OSError:
+            continue
+
+    skills_sources = [legacy_dir / "skills"]
+    if target_dir.name == ".skyblitz":
+        skills_sources.append(legacy_dir / "Freefall" / "skills")
+    for skills_src in skills_sources:
+        _copy_missing_tree(skills_src, target_dir / "skills")
+
+    try:
+        marker.write_text("migrated\n", encoding="utf-8")
+        if sys.platform != "win32":
+            os.chmod(marker, 0o600)
+    except OSError:
+        pass
+
+
 def gui_data_dir() -> Path:
     """Return the owner-private SkyBlitz GUI storage directory."""
     if sys.platform == "win32":
-        local_app_data = os.environ.get("LOCALAPPDATA")
+        local_app_data = (os.environ.get("LOCALAPPDATA") or "").strip()
         if local_app_data:
-            path = Path(local_app_data) / "Freefall"
+            path = Path(local_app_data) / "SkyBlitz"
         else:
-            path = Path.home() / ".freefall"
+            path = Path.home() / ".skyblitz"
     else:
-        path = Path.home() / ".freefall"
+        path = Path.home() / ".skyblitz"
     try:
         ensure_private_dir(path, str(path))
     except PermissionError:
-        # Fall back to home ~/.freefall if %LOCALAPPDATA%\Freefall has an unexpected ACL.
-        fallback = Path.home() / ".freefall"
+        # Fall back to home ~/.skyblitz if %LOCALAPPDATA%\SkyBlitz has an unexpected ACL.
+        fallback = Path.home() / ".skyblitz"
         if fallback != path:
             ensure_private_dir(fallback, str(fallback))
+            _migrate_legacy_data_dir(fallback)
             return fallback
         raise
+    _migrate_legacy_data_dir(path)
     return path
 
 

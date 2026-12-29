@@ -35,6 +35,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import json
+import os
 import ssl
 import time
 from io import BytesIO
@@ -174,7 +175,8 @@ class GeminiInteractionsBackend:
         return 0.0  # the keepalive never lets the session go idle
 
     async def _open(self) -> None:
-        ctx = ssl.create_default_context(cafile=certifi.where()) if self.url.startswith("wss://") else None
+        ca = certifi.where()
+        ctx = ssl.create_default_context(cafile=ca if ca and os.path.isfile(ca) else None) if self.url.startswith("wss://") else None
         self._cm = self._connect(
             self.url,
             ssl=ctx,

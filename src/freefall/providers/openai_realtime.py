@@ -37,9 +37,10 @@ class OpenAIRealtime:
         self.timing = StreamTiming()
         key = self.api_key or os.environ["OPENAI_API_KEY"]
         url = self.base_url.replace("https://", "wss://", 1) + "/realtime?" + urlencode({"model": self.model})
+        ca = certifi.where()
         async with connect(
             url,
-            ssl=ssl.create_default_context(cafile=certifi.where()),
+            ssl=ssl.create_default_context(cafile=ca if ca and os.path.isfile(ca) else None),
             additional_headers={"Authorization": f"Bearer {key}"},
             proxy=ws_proxy(url),
         ) as ws:

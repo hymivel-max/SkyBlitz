@@ -48,6 +48,7 @@ from PySide6.QtCore import (
 from PySide6.QtGui import (
     QAction,
     QColor,
+    QFocusEvent,
     QFont,
     QKeyEvent,
     QTextCursor,
@@ -112,7 +113,7 @@ from .storage import (
     warm_provider_origin,
 )
 from .theme import (
-    Palette,
+    Palette as _ThemePalette,
     buddy_state_from_label,
     buddy_style,
     enable_dpi_awareness,
@@ -146,6 +147,49 @@ except Exception:  # pragma: no cover - fallback when tkinter/app_window is unav
             self.active_combo = None
 
 
+class Palette(_ThemePalette):
+    """Obsidian midnight-glass color tokens for the flagship PySide6 desktop shell."""
+
+    # Brand & semantic accents
+    CANOPY = "#FF6233"
+    CANOPY_HI = "#FF845C"
+    CANOPY_DEEP = "#E0491B"
+    CANOPY_SOFT = "#2B1612"
+
+    SKY = "#38BDF8"
+    SKY_SOFT = "#0E2438"
+
+    HOLD = "#F59E0B"
+    HOLD_DEEP = "#D97706"
+    HOLD_SOFT = "#2B200B"
+
+    CUTAWAY = "#F43F5E"
+    CUTAWAY_SOFT = "#2E121C"
+
+    LANDED = "#10B981"
+    LANDED_SOFT = "#0C2922"
+
+    # Obsidian midnight-glass surfaces
+    BG = "#07090F"
+    SURFACE = "#0E131F"
+    SURFACE_ELEV = "#151C2C"
+    SURFACE_INPUT = "#0A0E17"
+    SURFACE_HOVER = "#1C263B"
+
+    # Crisp glass borders
+    BORDER = "#1F2940"
+    BORDER_STRONG = "#304063"
+
+    # High-contrast typography inks
+    INK = "#F4F7FC"
+    INK2 = "#9CA9C4"
+    INK3 = "#64748B"
+
+    # Overlay
+    OVERLAY_BG = "#0B101C"
+    OVERLAY_BORDER = "#273552"
+
+
 PLACEHOLDER_TEXT = "Ask SkyBlitz to do something..."
 MODE_LABELS: tuple[tuple[str, str], ...] = (
     ("dry-run", "Dry-run"),
@@ -164,42 +208,237 @@ _TASK_CHIP_COLORS: dict[str, tuple[str, str]] = {
 }
 
 _APP_SUPPLEMENT_QSS = f"""
-QFrame#HeroCard, QFrame#PromptCard, QFrame#TelemetryRibbon, QFrame#AnswerCard {{
-    background-color: rgba(20, 24, 33, 232);
+/* Obsidian Midnight-Glass Base & Crisp Typography */
+QWidget {{
+    background-color: {Palette.BG};
+    color: {Palette.INK};
+    font-family: "Segoe UI Variable Text", "Segoe UI", "Inter", sans-serif;
+    font-size: 13px;
+    selection-background-color: {Palette.CANOPY};
+    selection-color: #FFFFFF;
+}}
+QMainWindow, QDialog {{
+    background: qlineargradient(
+        x1: 0, y1: 0, x2: 0, y2: 1,
+        stop: 0 #090D16,
+        stop: 0.4 {Palette.BG},
+        stop: 1 #05070C
+    );
+}}
+QLabel {{
+    background-color: transparent;
+    color: {Palette.INK};
+}}
+QWidget#MoreDrawer,
+QWidget[tabPage="true"],
+QWidget[scrollContainer="true"],
+QScrollArea > QWidget {{
+    background-color: transparent;
+}}
+
+/* Elevated Cards & Midnight-Glass Containers */
+QFrame#HeroCard {{
+    background: qlineargradient(
+        x1: 0, y1: 0, x2: 1, y2: 1,
+        stop: 0 rgba(19, 27, 45, 245),
+        stop: 0.55 rgba(14, 19, 31, 245),
+        stop: 1 rgba(12, 18, 30, 245)
+    );
+    border: 1px solid {Palette.BORDER_STRONG};
+    border-radius: 16px;
+}}
+QFrame#HeroDivider {{
+    background-color: {Palette.BORDER};
+    border: none;
+    max-width: 1px;
+    min-width: 1px;
+}}
+QFrame#TelemetryRibbon {{
+    background-color: rgba(14, 19, 31, 215);
+    border: 1px solid {Palette.BORDER};
+    border-radius: 12px;
+}}
+QFrame#PromptCard {{
+    background: qlineargradient(
+        x1: 0, y1: 0, x2: 0, y2: 1,
+        stop: 0 rgba(22, 30, 48, 246),
+        stop: 1 rgba(14, 19, 31, 246)
+    );
+    border: 1px solid {Palette.BORDER_STRONG};
+    border-radius: 16px;
+}}
+QFrame#PromptCard:hover {{
+    border: 1px solid rgba(56, 189, 248, 95);
+}}
+QFrame#PromptCard[focused="true"] {{
+    border: 1px solid rgba(56, 189, 248, 175);
+}}
+QFrame#ControlDeck {{
+    background-color: {Palette.SURFACE};
     border: 1px solid {Palette.BORDER};
     border-radius: 14px;
 }}
-QFrame#PromptCard {{
+QFrame#AnswerCard {{
+    background-color: {Palette.SURFACE_ELEV};
     border: 1px solid {Palette.BORDER_STRONG};
+    border-radius: 14px;
 }}
 QFrame#ConfirmCard {{
     background-color: {Palette.HOLD_SOFT};
     border: 1px solid {Palette.HOLD};
-    border-radius: 12px;
+    border-radius: 13px;
 }}
 QFrame#ErrorCard {{
     background-color: {Palette.CUTAWAY_SOFT};
     border: 1px solid {Palette.CUTAWAY};
-    border-radius: 12px;
+    border-radius: 13px;
 }}
 QFrame#TaskRowCard, QFrame#HistoryRowCard {{
     background-color: {Palette.SURFACE_INPUT};
     border: 1px solid {Palette.BORDER};
-    border-radius: 10px;
+    border-radius: 11px;
 }}
-QFrame#HistoryRowCard:hover {{
+QFrame#TaskRowCard:hover, QFrame#HistoryRowCard:hover {{
     border: 1px solid {Palette.BORDER_STRONG};
     background-color: {Palette.SURFACE_ELEV};
+}}
+QFrame#BgStatsBanner {{
+    background-color: {Palette.SURFACE_ELEV};
+    border: 1px solid {Palette.BORDER};
+    border-radius: 11px;
+}}
+QFrame#CursorPadCard {{
+    background-color: {Palette.SURFACE};
+    border: 1px solid {Palette.BORDER};
+    border-radius: 13px;
+}}
+
+/* Inputs & Prompt Composer */
+QLineEdit, QTextEdit, QPlainTextEdit, QSpinBox {{
+    background-color: {Palette.SURFACE_INPUT};
+    color: {Palette.INK};
+    border: 1px solid {Palette.BORDER};
+    border-radius: 10px;
+    padding: 7px 11px;
+    selection-background-color: {Palette.CANOPY};
+    selection-color: #FFFFFF;
+}}
+QLineEdit:hover, QTextEdit:hover, QPlainTextEdit:hover {{
+    border-color: {Palette.BORDER_STRONG};
+}}
+QLineEdit:focus, QTextEdit:focus, QPlainTextEdit:focus {{
+    border: 1px solid {Palette.SKY};
+    background-color: #0C1220;
+}}
+QLineEdit:disabled, QTextEdit:disabled {{
+    color: {Palette.INK3};
+    background-color: {Palette.BG};
 }}
 QPlainTextEdit#PromptEdit {{
     background-color: {Palette.SURFACE_INPUT};
     color: {Palette.INK};
     border: 1px solid {Palette.BORDER};
-    border-radius: 10px;
-    padding: 10px 12px;
+    border-radius: 11px;
+    padding: 10px 13px;
+    font-size: 13.5px;
+}}
+QPlainTextEdit#PromptEdit:hover {{
+    border-color: {Palette.BORDER_STRONG};
 }}
 QPlainTextEdit#PromptEdit:focus {{
-    border: 1px solid {Palette.CANOPY};
+    border: 1px solid rgba(56, 189, 248, 130);
+    background-color: #0B101B;
+}}
+
+/* ComboBox & CheckBox */
+QComboBox {{
+    background-color: {Palette.SURFACE_INPUT};
+    color: {Palette.INK};
+    border: 1px solid {Palette.BORDER};
+    border-radius: 10px;
+    padding: 6px 28px 6px 11px;
+    min-height: 20px;
+}}
+QComboBox:hover {{
+    border-color: {Palette.BORDER_STRONG};
+}}
+QComboBox:focus, QComboBox:on {{
+    border-color: {Palette.SKY};
+}}
+QComboBox QAbstractItemView {{
+    background-color: {Palette.SURFACE_ELEV};
+    color: {Palette.INK};
+    border: 1px solid {Palette.BORDER_STRONG};
+    border-radius: 10px;
+    padding: 4px;
+    outline: none;
+    selection-background-color: rgba(56, 189, 248, 56);
+    selection-color: {Palette.INK};
+}}
+QCheckBox {{
+    spacing: 8px;
+    color: {Palette.INK};
+    background-color: transparent;
+}}
+QCheckBox::indicator {{
+    width: 17px;
+    height: 17px;
+    border-radius: 5px;
+    border: 1px solid {Palette.BORDER_STRONG};
+    background-color: {Palette.SURFACE_INPUT};
+}}
+QCheckBox::indicator:hover {{
+    border-color: {Palette.CANOPY};
+}}
+QCheckBox::indicator:checked {{
+    background-color: {Palette.CANOPY};
+    border-color: {Palette.CANOPY_HI};
+}}
+
+/* Buttons */
+QPushButton {{
+    background-color: {Palette.SURFACE_ELEV};
+    color: {Palette.INK};
+    border: 1px solid {Palette.BORDER};
+    border-radius: 10px;
+    padding: 6px 13px;
+    font-weight: 600;
+}}
+QPushButton:hover {{
+    background-color: {Palette.SURFACE_HOVER};
+    border-color: {Palette.BORDER_STRONG};
+}}
+QPushButton:pressed {{
+    background-color: {Palette.SURFACE_INPUT};
+}}
+QPushButton:disabled {{
+    background-color: {Palette.SURFACE};
+    color: {Palette.INK3};
+    border-color: {Palette.BORDER};
+}}
+QFrame#HeroCard QPushButton {{
+    background-color: rgba(21, 28, 44, 170);
+    color: {Palette.INK2};
+    border: 1px solid {Palette.BORDER};
+    border-radius: 9px;
+    padding: 5px 10px;
+    font-size: 11.5px;
+    font-weight: 600;
+}}
+QFrame#HeroCard QPushButton:hover {{
+    background-color: {Palette.SURFACE_HOVER};
+    color: {Palette.INK};
+    border-color: {Palette.BORDER_STRONG};
+}}
+QFrame#HeroCard QPushButton[active="true"] {{
+    background-color: {Palette.SKY_SOFT};
+    color: {Palette.SKY};
+    border: 1px solid rgba(56, 189, 248, 95);
+}}
+QFrame#HeroCard QPushButton[heroPrimary="true"] {{
+    background-color: {Palette.SURFACE_ELEV};
+    color: {Palette.INK};
+    border: 1px solid {Palette.BORDER_STRONG};
 }}
 QPushButton#RunBtn {{
     background-color: {Palette.CANOPY};
@@ -219,38 +458,32 @@ QPushButton#StopBtn, QPushButton#DangerBtn {{
     background-color: {Palette.CUTAWAY};
     color: #FFFFFF;
     border: none;
-    border-radius: 9px;
+    border-radius: 10px;
     padding: 6px 14px;
     font-weight: 600;
 }}
 QPushButton#StopBtn:hover, QPushButton#DangerBtn:hover {{
-    background-color: #FF4F73;
+    background-color: #FB617B;
 }}
 QPushButton#ApproveBtn {{
     background-color: {Palette.LANDED};
     color: #FFFFFF;
     border: none;
-    border-radius: 9px;
+    border-radius: 10px;
     padding: 6px 14px;
     font-weight: 600;
 }}
 QPushButton#ApproveBtn:hover {{
-    background-color: #2AC484;
+    background-color: #34D399;
+}}
+QPushButton#MicBtn {{
+    border-radius: 10px;
+    padding: 6px 13px;
 }}
 QPushButton#MicBtn[active="true"] {{
     background-color: {Palette.SKY_SOFT};
     color: {Palette.SKY};
     border: 1px solid {Palette.SKY};
-}}
-QFrame#ControlDeck {{
-    background-color: {Palette.SURFACE};
-    border: 1px solid {Palette.BORDER};
-    border-radius: 13px;
-}}
-QFrame#ModeSegGroup {{
-    background-color: {Palette.SURFACE_INPUT};
-    border: 1px solid {Palette.BORDER};
-    border-radius: 10px;
 }}
 QPushButton#SilentEndBtn {{
     background-color: {Palette.CUTAWAY_SOFT};
@@ -265,17 +498,20 @@ QPushButton#SilentEndBtn:hover {{
     background-color: {Palette.CUTAWAY};
     color: #FFFFFF;
 }}
-QFrame#BgStatsBanner {{
-    background-color: {Palette.SURFACE_ELEV};
+
+/* Segmented Control & Mode Pills */
+QFrame#ModeSegGroup {{
+    background-color: {Palette.SURFACE_INPUT};
     border: 1px solid {Palette.BORDER};
-    border-radius: 10px;
+    border-radius: 11px;
 }}
 QPushButton[modeSeg="true"] {{
     background-color: transparent;
     color: {Palette.INK2};
-    border: none;
+    border: 1px solid transparent;
     border-radius: 8px;
-    padding: 5px 12px;
+    padding: 5px 13px;
+    font-size: 12.5px;
     font-weight: 600;
 }}
 QPushButton[modeSeg="true"]:hover {{
@@ -284,11 +520,14 @@ QPushButton[modeSeg="true"]:hover {{
 }}
 QPushButton[modeSeg="true"][selected="true"] {{
     background-color: {Palette.CANOPY};
+    border: 1px solid {Palette.CANOPY_HI};
     color: #FFFFFF;
+    font-weight: 700;
 }}
 QPushButton#TurboBtn, QPushButton#LiveBtn, QPushButton#VoiceBtn, QPushButton#CursorBtn, QPushButton#NonDisplayBtn {{
     border-radius: 11px;
-    padding: 5px 12px;
+    padding: 5px 13px;
+    font-size: 12.5px;
 }}
 QPushButton#NonDisplayBtn[active="true"] {{
     background-color: {Palette.SKY_SOFT};
@@ -302,18 +541,13 @@ QPushButton#CursorBtn[active="true"] {{
     border: 1px solid {Palette.LANDED};
     font-weight: 700;
 }}
-QFrame#CursorPadCard {{
-    background-color: {Palette.SURFACE};
-    border: 1px solid {Palette.BORDER};
-    border-radius: 12px;
-}}
 QPushButton[cursorPadBtn="true"] {{
     background-color: {Palette.SURFACE_ELEV};
     color: {Palette.INK};
     border: 1px solid {Palette.BORDER};
-    border-radius: 8px;
-    padding: 4px 10px;
-    font-size: 11px;
+    border-radius: 9px;
+    padding: 5px 11px;
+    font-size: 11.5px;
     font-weight: 600;
 }}
 QPushButton[cursorPadBtn="true"]:hover {{
@@ -328,7 +562,7 @@ QPushButton#VoiceBtn[active="true"] {{
 }}
 QPushButton#TurboBtn[active="true"] {{
     background-color: {Palette.HOLD};
-    color: #111318;
+    color: #07090F;
     border: 1px solid {Palette.HOLD_DEEP};
     font-weight: 700;
 }}
@@ -342,15 +576,78 @@ QPushButton#DepBadgeBtn {{
     background-color: transparent;
     border: 1px solid {Palette.BORDER};
     border-radius: 8px;
-    padding: 3px 9px;
+    padding: 3px 10px;
     font-size: 11px;
 }}
 QPushButton#DepBadgeBtn:hover {{
     background-color: {Palette.SURFACE_HOVER};
 }}
+
+/* Clean Modern Pill Tabs */
+QTabWidget::pane {{
+    background-color: {Palette.SURFACE};
+    border: 1px solid {Palette.BORDER};
+    border-radius: 16px;
+    top: 0px;
+    padding: 6px;
+}}
+QTabBar {{
+    background-color: transparent;
+    qproperty-drawBase: 0;
+}}
+QTabBar::tab {{
+    background-color: transparent;
+    color: {Palette.INK2};
+    border: 1px solid transparent;
+    border-radius: 14px;
+    padding: 6px 15px;
+    margin-top: 2px;
+    margin-right: 6px;
+    margin-bottom: 8px;
+    font-size: 12.5px;
+    font-weight: 600;
+}}
+QTabBar::tab:hover:!selected {{
+    color: {Palette.INK};
+    background-color: {Palette.SURFACE_ELEV};
+    border: 1px solid {Palette.BORDER};
+}}
+QTabBar::tab:selected {{
+    background-color: {Palette.SKY_SOFT};
+    color: {Palette.INK};
+    border: 1px solid rgba(56, 189, 248, 128);
+    font-weight: 700;
+}}
+
+/* ScrollAreas, ScrollBars, Tooltips & Menus */
 QScrollArea {{
     background-color: transparent;
     border: none;
+}}
+QScrollBar::handle:vertical, QScrollBar::handle:horizontal {{
+    background: {Palette.BORDER_STRONG};
+    border-radius: 3px;
+}}
+QScrollBar::handle:vertical:hover, QScrollBar::handle:horizontal:hover {{
+    background: {Palette.INK3};
+}}
+QToolTip {{
+    background-color: {Palette.SURFACE_ELEV};
+    color: {Palette.INK};
+    border: 1px solid {Palette.BORDER_STRONG};
+    border-radius: 8px;
+    padding: 5px 9px;
+}}
+QMenu {{
+    background-color: {Palette.SURFACE_ELEV};
+    color: {Palette.INK};
+    border: 1px solid {Palette.BORDER_STRONG};
+    border-radius: 10px;
+    padding: 5px;
+}}
+QMenu::item:selected {{
+    background-color: rgba(255, 98, 51, 56);
+    color: {Palette.INK};
 }}
 """
 
@@ -446,13 +743,22 @@ class _PromptTextEdit(QPlainTextEdit):
     """Dark glass composer where Enter submits and Shift+Enter inserts a newline."""
 
     submitRequested = Signal()
+    focusChanged = Signal(bool)
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setObjectName("PromptEdit")
         self.setPlaceholderText(PLACEHOLDER_TEXT)
         self.setTabChangesFocus(True)
-        self.setFixedHeight(78)
+        self.setFixedHeight(80)
+
+    def focusInEvent(self, event: QFocusEvent) -> None:  # noqa: N802
+        super().focusInEvent(event)
+        self.focusChanged.emit(True)
+
+    def focusOutEvent(self, event: QFocusEvent) -> None:  # noqa: N802
+        super().focusOutEvent(event)
+        self.focusChanged.emit(False)
 
     def keyPressEvent(self, event: QKeyEvent) -> None:
         if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
@@ -508,6 +814,8 @@ class QtSettingsDialog(QDialog):
         root_layout.setSpacing(12)
 
         self._tabs = QTabWidget(self)
+        self._tabs.tabBar().setExpanding(False)
+        self._tabs.tabBar().setCursor(Qt.CursorShape.PointingHandCursor)
         root_layout.addWidget(self._tabs, 1)
 
         self._build_provider_tab()
@@ -558,6 +866,7 @@ class QtSettingsDialog(QDialog):
 
     def _build_provider_tab(self) -> None:
         tab = QWidget()
+        tab.setProperty("tabPage", True)
         layout = QVBoxLayout(tab)
         layout.setContentsMargins(16, 16, 16, 14)
         layout.setSpacing(10)
@@ -795,6 +1104,7 @@ class QtSettingsDialog(QDialog):
 
     def _build_behavior_tab(self) -> None:
         tab = QWidget()
+        tab.setProperty("tabPage", True)
         layout = QVBoxLayout(tab)
         layout.setContentsMargins(16, 16, 16, 14)
         layout.setSpacing(10)
@@ -909,6 +1219,7 @@ class QtSettingsDialog(QDialog):
 
     def _build_diagnostics_tab(self) -> None:
         tab = QWidget()
+        tab.setProperty("tabPage", True)
         layout = QVBoxLayout(tab)
         layout.setContentsMargins(16, 14, 16, 14)
         layout.setSpacing(8)
@@ -1050,8 +1361,8 @@ class QtFreefallApp(QMainWindow):
 
         self.setWindowTitle("SkyBlitz")
         self.setWindowIcon(create_app_icon())
-        self.resize(790, 720)
-        self.setMinimumSize(660, 580)
+        self.resize(830, 740)
+        self.setMinimumSize(720, 590)
 
         combined_qss = f"{QT_STYLESHEET}\n{_APP_SUPPLEMENT_QSS}".strip()
         self.setStyleSheet(combined_qss)
@@ -1176,49 +1487,75 @@ class QtFreefallApp(QMainWindow):
 
     # ----------------------------------------------------------- UI Construction
 
+    @staticmethod
+    def _set_style_prop(widget: QWidget, name: str, value: Any) -> None:
+        widget.setProperty(name, value)
+        widget.style().unpolish(widget)
+        widget.style().polish(widget)
+
     def _build_ui(self) -> None:
         central = QWidget(self)
         self.setCentralWidget(central)
         outer = QVBoxLayout(central)
-        outer.setContentsMargins(16, 14, 16, 14)
-        outer.setSpacing(10)
+        outer.setContentsMargins(18, 16, 18, 16)
+        outer.setSpacing(11)
 
-        # 1. Hero Header Card
+        # 1. Obsidian Midnight-Glass Hero Header Card
         hero = QFrame()
         hero.setObjectName("HeroCard")
         hero_lay = QHBoxLayout(hero)
-        hero_lay.setContentsMargins(14, 10, 14, 10)
+        hero_lay.setContentsMargins(16, 12, 16, 12)
         hero_lay.setSpacing(12)
 
-        self._drop_widget = AnimatedDropWidget(44)
+        self._drop_widget = AnimatedDropWidget(54)
         hero_lay.addWidget(self._drop_widget)
 
         title_col = QVBoxLayout()
-        title_col.setSpacing(1)
-        title_lbl = QLabel("SkyBlitz")
-        title_lbl.setStyleSheet(f"color: {Palette.INK}; font-size: 18px; font-weight: 700;")
+        title_col.setSpacing(2)
+
+        title_lbl = QLabel("SkyBlitz™")
+        title_lbl.setStyleSheet(
+            f"color: {Palette.INK}; font-size: 19px; font-weight: 700; letter-spacing: -0.3px;"
+        )
         title_col.addWidget(title_lbl)
-        self._subtitle_lbl = QLabel("Windows Desktop Agent")
+
+        tagline_lbl = QLabel("Multi-Language AI Desktop Agent")
+        tagline_lbl.setStyleSheet(
+            f"color: {Palette.SKY}; font-size: 11px; font-weight: 600; letter-spacing: 0.1px;"
+        )
+        title_col.addWidget(tagline_lbl)
+
+        self._subtitle_lbl = QLabel("Multi-Language AI Desktop Agent")
         self._subtitle_lbl.setStyleSheet(f"color: {Palette.INK3}; font-size: 11px;")
         title_col.addWidget(self._subtitle_lbl)
         hero_lay.addLayout(title_col, 1)
 
-        self._waveform = VoiceWaveformWidget()
+        self._waveform = VoiceWaveformWidget(width=104, height=28)
         hero_lay.addWidget(self._waveform)
 
         self._status_pill = StatusPillWidget()
         hero_lay.addWidget(self._status_pill)
 
+        hero_div = QFrame()
+        hero_div.setObjectName("HeroDivider")
+        hero_div.setFixedHeight(22)
+        hero_lay.addWidget(hero_div)
+
         self._overlay_btn = QPushButton("Overlay: ON" if self.settings.overlay_enabled else "Overlay: OFF")
+        self._overlay_btn.setProperty("active", bool(self.settings.overlay_enabled))
+        self._overlay_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self._overlay_btn.clicked.connect(self._toggle_overlay)
         hero_lay.addWidget(self._overlay_btn)
 
         self._tray_btn = QPushButton("Tray")
         self._tray_btn.setToolTip("Hide SkyBlitz to System Tray")
+        self._tray_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self._tray_btn.clicked.connect(self.hide_to_tray)
         hero_lay.addWidget(self._tray_btn)
 
         settings_btn = QPushButton("Settings")
+        settings_btn.setProperty("heroPrimary", True)
+        settings_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         settings_btn.clicked.connect(lambda: self.open_settings(0))
         hero_lay.addWidget(settings_btn)
 
@@ -1228,13 +1565,14 @@ class QtFreefallApp(QMainWindow):
         ribbon = QFrame()
         ribbon.setObjectName("TelemetryRibbon")
         rib_lay = QHBoxLayout(ribbon)
-        rib_lay.setContentsMargins(12, 7, 12, 7)
+        rib_lay.setContentsMargins(14, 7, 14, 7)
         rib_lay.setSpacing(8)
 
         self._model_chip = QLabel("")
         self._model_chip.setFont(QFont("Cascadia Mono", 9))
         self._model_chip.setStyleSheet(
-            f"background: {Palette.SURFACE_ELEV}; color: {Palette.INK}; border-radius: 7px; padding: 3px 9px;"
+            f"background: {Palette.SURFACE_INPUT}; color: {Palette.INK}; "
+            f"border: 1px solid {Palette.BORDER}; border-radius: 8px; padding: 3px 10px;"
         )
         rib_lay.addWidget(self._model_chip)
 
@@ -1260,15 +1598,19 @@ class QtFreefallApp(QMainWindow):
         outer.addWidget(ribbon)
         self._refresh_provider_bar()
 
-        # 3. Hero Prompt Composer
+        # 3. Modern Elevated Prompt Composer
         prompt_card = QFrame()
         prompt_card.setObjectName("PromptCard")
+        prompt_card.setProperty("focused", False)
         pc_lay = QVBoxLayout(prompt_card)
-        pc_lay.setContentsMargins(12, 10, 12, 10)
-        pc_lay.setSpacing(8)
+        pc_lay.setContentsMargins(14, 12, 14, 12)
+        pc_lay.setSpacing(9)
 
         self._prompt_edit = _PromptTextEdit()
         self._prompt_edit.submitRequested.connect(self._submit_prompt)
+        self._prompt_edit.focusChanged.connect(
+            lambda focused, card=prompt_card: self._set_style_prop(card, "focused", focused)
+        )
         pc_lay.addWidget(self._prompt_edit)
 
         action_row = QHBoxLayout()
@@ -1281,20 +1623,23 @@ class QtFreefallApp(QMainWindow):
         self._mic_btn = QPushButton("Mic")
         self._mic_btn.setObjectName("MicBtn")
         self._mic_btn.setProperty("active", False)
+        self._mic_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self._mic_btn.clicked.connect(self._toggle_mic)
         action_row.addWidget(self._mic_btn)
 
         self._stop_btn = QPushButton("Stop")
         self._stop_btn.setObjectName("StopBtn")
+        self._stop_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self._stop_btn.clicked.connect(self._stop_task)
         action_row.addWidget(self._stop_btn)
 
         self._run_btn = QPushButton("⚡ Run")
         self._run_btn.setObjectName("RunBtn")
+        self._run_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         glow = QGraphicsDropShadowEffect(self._run_btn)
-        glow.setBlurRadius(18)
+        glow.setBlurRadius(20)
         glow.setOffset(0, 2)
-        glow.setColor(QColor(255, 98, 51, 130))
+        glow.setColor(QColor(255, 98, 51, 135))
         self._run_btn.setGraphicsEffect(glow)
         self._run_btn.clicked.connect(self._submit_prompt)
         action_row.addWidget(self._run_btn)
@@ -1306,8 +1651,8 @@ class QtFreefallApp(QMainWindow):
         deck = QFrame()
         deck.setObjectName("ControlDeck")
         deck_lay = QVBoxLayout(deck)
-        deck_lay.setContentsMargins(10, 8, 10, 8)
-        deck_lay.setSpacing(7)
+        deck_lay.setContentsMargins(12, 9, 12, 9)
+        deck_lay.setSpacing(8)
 
         mode_top = QHBoxLayout()
         mode_top.setSpacing(8)
@@ -1316,7 +1661,7 @@ class QtFreefallApp(QMainWindow):
         seg_group.setObjectName("ModeSegGroup")
         seg_lay = QHBoxLayout(seg_group)
         seg_lay.setContentsMargins(3, 3, 3, 3)
-        seg_lay.setSpacing(2)
+        seg_lay.setSpacing(3)
 
         self._mode_buttons: dict[str, QPushButton] = {}
         for mode_key, mode_label in MODE_LABELS:
@@ -1353,10 +1698,11 @@ class QtFreefallApp(QMainWindow):
         deck_lay.addLayout(mode_top)
 
         self._more_drawer = QWidget()
+        self._more_drawer.setObjectName("MoreDrawer")
         self._more_drawer.setVisible(False)
         mode_row = QHBoxLayout(self._more_drawer)
         mode_row.setContentsMargins(2, 4, 2, 0)
-        mode_row.setSpacing(7)
+        mode_row.setSpacing(8)
 
         self._voice_btn = QPushButton("🔊 Voice: ON")
         self._voice_btn.setObjectName("VoiceBtn")
@@ -1432,8 +1778,10 @@ class QtFreefallApp(QMainWindow):
         self._cursor_pad.setVisible(False)
         outer.addWidget(self._cursor_pad)
 
-        # 6. Tabbed Workspace: Now & Queue | Live Feed | History
+        # 6. Tabbed Workspace: Now & Queue | Live Feed | History | BG Manager | Skills
         self._tabs = QTabWidget()
+        self._tabs.tabBar().setExpanding(False)
+        self._tabs.tabBar().setCursor(Qt.CursorShape.PointingHandCursor)
         outer.addWidget(self._tabs, 1)
 
         self._build_now_tab()
@@ -1444,6 +1792,7 @@ class QtFreefallApp(QMainWindow):
 
     def _build_now_tab(self) -> None:
         tab = QWidget()
+        tab.setProperty("tabPage", True)
         lay = QVBoxLayout(tab)
         lay.setContentsMargins(14, 12, 14, 12)
         lay.setSpacing(8)
@@ -1469,6 +1818,7 @@ class QtFreefallApp(QMainWindow):
         q_hdr.addWidget(self._queue_count_lbl)
         q_hdr.addStretch(1)
         clear_done_btn = QPushButton("Clear Done")
+        clear_done_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         clear_done_btn.clicked.connect(self._clear_finished_tasks)
         q_hdr.addWidget(clear_done_btn)
         lay.addLayout(q_hdr)
@@ -1476,8 +1826,10 @@ class QtFreefallApp(QMainWindow):
         # Multi-Task Queue ScrollArea
         self._queue_scroll = QScrollArea()
         self._queue_scroll.setWidgetResizable(True)
+        self._queue_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self._queue_scroll.setMinimumHeight(130)
         self._queue_container = QWidget()
+        self._queue_container.setProperty("scrollContainer", True)
         self._queue_layout = QVBoxLayout(self._queue_container)
         self._queue_layout.setContentsMargins(0, 0, 0, 0)
         self._queue_layout.setSpacing(6)
@@ -1538,6 +1890,7 @@ class QtFreefallApp(QMainWindow):
 
     def _build_feed_tab(self) -> None:
         tab = QWidget()
+        tab.setProperty("tabPage", True)
         lay = QVBoxLayout(tab)
         lay.setContentsMargins(14, 12, 14, 12)
         lay.setSpacing(8)
@@ -1548,6 +1901,7 @@ class QtFreefallApp(QMainWindow):
         hdr.addWidget(lbl)
         hdr.addStretch(1)
         clr_btn = QPushButton("Clear Feed")
+        clr_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         clr_btn.clicked.connect(self._clear_feed)
         hdr.addWidget(clr_btn)
         lay.addLayout(hdr)
@@ -1565,6 +1919,7 @@ class QtFreefallApp(QMainWindow):
 
     def _build_history_tab(self) -> None:
         tab = QWidget()
+        tab.setProperty("tabPage", True)
         lay = QVBoxLayout(tab)
         lay.setContentsMargins(14, 12, 14, 12)
         lay.setSpacing(8)
@@ -1577,13 +1932,16 @@ class QtFreefallApp(QMainWindow):
         hdr.addWidget(self._history_search, 1)
 
         clear_btn = QPushButton("Clear")
+        clear_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         clear_btn.clicked.connect(self._clear_history)
         hdr.addWidget(clear_btn)
         lay.addLayout(hdr)
 
         self._history_scroll = QScrollArea()
         self._history_scroll.setWidgetResizable(True)
+        self._history_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self._history_container = QWidget()
+        self._history_container.setProperty("scrollContainer", True)
         self._history_layout = QVBoxLayout(self._history_container)
         self._history_layout.setContentsMargins(0, 0, 0, 0)
         self._history_layout.setSpacing(6)
@@ -1595,6 +1953,7 @@ class QtFreefallApp(QMainWindow):
 
     def _build_bg_manager_tab(self) -> None:
         tab = QWidget()
+        tab.setProperty("tabPage", True)
         lay = QVBoxLayout(tab)
         lay.setContentsMargins(14, 12, 14, 12)
         lay.setSpacing(9)
@@ -1645,7 +2004,9 @@ class QtFreefallApp(QMainWindow):
 
         self._bg_scroll = QScrollArea()
         self._bg_scroll.setWidgetResizable(True)
+        self._bg_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self._bg_container = QWidget()
+        self._bg_container.setProperty("scrollContainer", True)
         self._bg_layout = QVBoxLayout(self._bg_container)
         self._bg_layout.setContentsMargins(0, 0, 0, 0)
         self._bg_layout.setSpacing(6)
@@ -1761,12 +2122,14 @@ class QtFreefallApp(QMainWindow):
             self._security_chip.setText("Local")
             self._security_chip.setStyleSheet(
                 f"background: {Palette.LANDED_SOFT}; color: {Palette.LANDED}; "
-                "border-radius: 7px; padding: 3px 9px; font-size: 11px; font-weight: 700;"
+                "border: 1px solid rgba(16, 185, 129, 85); border-radius: 8px; "
+                "padding: 3px 10px; font-size: 11px; font-weight: 700;"
             )
             self._egress_chip.setText("Offline / Localhost")
             self._egress_chip.setStyleSheet(
                 f"background: {Palette.SURFACE_ELEV}; color: {Palette.INK2}; "
-                "border-radius: 7px; padding: 3px 8px; font-size: 11px;"
+                f"border: 1px solid {Palette.BORDER}; border-radius: 8px; "
+                "padding: 3px 9px; font-size: 11px;"
             )
         else:
             has_dpapi = bool(info.key_env and self.key_store.has_key(info.key_env))
@@ -1774,21 +2137,26 @@ class QtFreefallApp(QMainWindow):
                 self._security_chip.setText("DPAPI Encrypted")
                 self._security_chip.setStyleSheet(
                     f"background: {Palette.LANDED_SOFT}; color: {Palette.LANDED}; "
-                    "border-radius: 7px; padding: 3px 9px; font-size: 11px; font-weight: 700;"
+                    "border: 1px solid rgba(16, 185, 129, 85); border-radius: 8px; "
+                    "padding: 3px 10px; font-size: 11px; font-weight: 700;"
                 )
             else:
                 self._security_chip.setText("Key Not Set" if info.needs_key else "Optional Key")
                 fg = Palette.HOLD if info.needs_key else Palette.INK2
                 bg = Palette.HOLD_SOFT if info.needs_key else Palette.SURFACE_ELEV
+                bdr = "rgba(245, 158, 11, 85)" if info.needs_key else Palette.BORDER
                 self._security_chip.setStyleSheet(
-                    f"background: {bg}; color: {fg}; border-radius: 7px; padding: 3px 9px; "
-                    "font-size: 11px; font-weight: 700;"
+                    f"background: {bg}; color: {fg}; border: 1px solid {bdr}; "
+                    "border-radius: 8px; padding: 3px 10px; font-size: 11px; font-weight: 700;"
                 )
             cloud_label = f"Cloud · {host}" if host else "Cloud"
-            self._egress_chip.setText(cloud_label[:28])
+            cloud_disp = cloud_label if len(cloud_label) <= 36 else cloud_label[:35] + "…"
+            self._egress_chip.setText(cloud_disp)
+            self._egress_chip.setToolTip(url or cloud_label)
             self._egress_chip.setStyleSheet(
                 f"background: {Palette.SKY_SOFT}; color: {Palette.SKY}; "
-                "border-radius: 7px; padding: 3px 8px; font-size: 11px; font-weight: 600;"
+                "border: 1px solid rgba(56, 189, 248, 85); border-radius: 8px; "
+                "padding: 3px 9px; font-size: 11px; font-weight: 600;"
             )
 
         deps = probe_dependencies()
@@ -1797,16 +2165,18 @@ class QtFreefallApp(QMainWindow):
         if ready == total:
             self._deps_btn.setText(f"{ready}/{total} Ready")
             self._deps_btn.setStyleSheet(
-                f"color: {Palette.LANDED}; border: 1px solid {Palette.LANDED_SOFT}; "
-                "border-radius: 8px; padding: 3px 9px; font-size: 11px; font-weight: 700;"
+                f"background: {Palette.LANDED_SOFT}; color: {Palette.LANDED}; "
+                "border: 1px solid rgba(16, 185, 129, 95); "
+                "border-radius: 8px; padding: 3px 10px; font-size: 11px; font-weight: 700;"
             )
         else:
             missing = [k for k, (ok, _d) in deps.items() if not ok]
             self._deps_btn.setText(f"{ready}/{total} Ready · Warning")
             self._deps_btn.setToolTip(f"Missing: {', '.join(missing)}")
             self._deps_btn.setStyleSheet(
-                f"color: {Palette.HOLD}; border: 1px solid {Palette.HOLD_SOFT}; "
-                "border-radius: 8px; padding: 3px 9px; font-size: 11px; font-weight: 700;"
+                f"background: {Palette.HOLD_SOFT}; color: {Palette.HOLD}; "
+                "border: 1px solid rgba(245, 158, 11, 95); "
+                "border-radius: 8px; padding: 3px 10px; font-size: 11px; font-weight: 700;"
             )
 
     def _refresh_mode_bar(self) -> None:
@@ -1998,6 +2368,7 @@ class QtFreefallApp(QMainWindow):
 
         if not self._tasks:
             empty = QLabel("Queue is empty — submit one or more prompts back-to-back (or separated by ; / newline).")
+            empty.setWordWrap(True)
             empty.setStyleSheet(f"color: {Palette.INK3}; font-size: 12px; padding: 14px 8px;")
             self._queue_layout.addWidget(empty)
             self._queue_layout.addStretch(1)
@@ -2575,6 +2946,7 @@ class QtFreefallApp(QMainWindow):
     def _build_skills_tab(self) -> None:
         self._skill_mgr = get_skill_manager()
         tab = QWidget()
+        tab.setProperty("tabPage", True)
         lay = QVBoxLayout(tab)
         lay.setContentsMargins(14, 12, 14, 12)
         lay.setSpacing(8)
@@ -2593,7 +2965,9 @@ class QtFreefallApp(QMainWindow):
 
         self._skills_scroll = QScrollArea()
         self._skills_scroll.setWidgetResizable(True)
+        self._skills_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self._skills_container = QWidget()
+        self._skills_container.setProperty("scrollContainer", True)
         self._skills_layout = QVBoxLayout(self._skills_container)
         self._skills_layout.setContentsMargins(0, 0, 0, 0)
         self._skills_layout.setSpacing(6)
@@ -2675,6 +3049,7 @@ class QtFreefallApp(QMainWindow):
         self.settings.overlay_enabled = not self.settings.overlay_enabled
         save_settings(self.settings)
         self._overlay_btn.setText("Overlay: ON" if self.settings.overlay_enabled else "Overlay: OFF")
+        self._set_style_prop(self._overlay_btn, "active", bool(self.settings.overlay_enabled))
         _call_optional(self.overlay, ("set_visible",), self.settings.overlay_enabled)
 
     def toggle_overlay(self) -> None:
@@ -2860,6 +3235,19 @@ class QtFreefallApp(QMainWindow):
             self._enqueue_task(clean)
 
     def _retry_last_task(self) -> None:
+        if self._last_error_text.startswith("Live:") or (not self._last_task_text and self.settings.live_enabled):
+            self._show_error("")
+            if not self.settings.live_enabled:
+                self.settings.live_enabled = True
+                save_settings(self.settings)
+                self._refresh_mode_bar()
+            if not self.ws.connected:
+                self.restart_brain_async()
+            else:
+                self.ws.set_live(True, speak=self.settings.speak_replies)
+                self.screen_capture.start()
+            self._append_step("Retrying Live mode…")
+            return
         if self._last_task_text:
             self._enqueue_task(self._last_task_text)
 
@@ -3028,6 +3416,7 @@ class QtFreefallApp(QMainWindow):
         if not self.settings.turbo_mode:
             self._pre_turbo_confirm_risky = self.settings.confirm_risky
         self._overlay_btn.setText("Overlay: ON" if self.settings.overlay_enabled else "Overlay: OFF")
+        self._set_style_prop(self._overlay_btn, "active", bool(self.settings.overlay_enabled))
         _call_optional(self.overlay, ("set_visible",), self.settings.overlay_enabled)
         _call_optional(self.overlay, ("set_exclude_from_capture",), self.settings.exclude_from_capture)
         set_exclude_from_capture(self, self.settings.exclude_from_capture)
