@@ -23,9 +23,11 @@
 
 pub mod background;
 pub mod brain;
+pub mod cursor_accel;
 pub mod frame;
 pub mod hooks;
 pub mod keys;
+pub mod silent_reaper;
 pub mod uia;
 pub mod winlist;
 

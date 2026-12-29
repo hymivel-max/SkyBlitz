@@ -34,8 +34,9 @@ _SM_CXVIRTUALSCREEN = 78
 _SM_CYVIRTUALSCREEN = 79
 
 _DEFAULT_MOVE_STEP_PX = 120
-_DEFAULT_SCROLL_LINES = 4
-_DOUBLE_CLICK_GAP_MS = 35
+_DEFAULT_SCROLL_LINES = 5
+_DOUBLE_CLICK_GAP_MS = 15
+_DEFAULT_ACCELERATION = 1.35
 
 
 class CursorBackend(Protocol):
@@ -88,6 +89,20 @@ def _read_virtual_bounds() -> tuple[int, int, int, int]:
         return (0, 0, 1920, 1080)
 
 
+def _read_dpi_scale() -> float:
+    """Return primary display DPI scale factor (1.0 at 96 DPI, 1.5 at 144 DPI)."""
+    if sys.platform != "win32":
+        return 1.0
+    try:
+        user32 = ctypes.windll.user32
+        fn = getattr(user32, "GetDpiForSystem", None)
+        if fn is not None:
+            dpi = int(fn())
+            if dpi >= 96:
+                return max(1.0, min(4.0, dpi / 96.0))
+    except Exception:
+        pass
+    return 1.0
 def _read_os_cursor_pos() -> tuple[float, float] | None:
     """Return current OS cursor ``(x, y)`` via Win32 ``GetCursorPos``."""
     if sys.platform != "win32":
@@ -116,17 +131,52 @@ class SkyBlitzCursor:
         backend: CursorBackend | None = None,
         bounds_provider: Callable[[], tuple[int, int, int, int]] | None = None,
         cursor_pos_provider: Callable[[], tuple[float, float] | None] | None = None,
+        dpi_provider: Callable[[], float] | None = None,
     ) -> None:
         self._lock = threading.RLock()
         self._backend: CursorBackend | None = backend
         self._bounds_provider = bounds_provider or _read_virtual_bounds
         self._cursor_pos_provider = cursor_pos_provider or _read_os_cursor_pos
+        self._dpi_provider = dpi_provider or _read_dpi_scale
         self._x: float | None = None
         self._y: float | None = None
+        self._last_os_pos: tuple[float, float] | None = None
         self._enabled: bool = True
+        self._auto_dpi: bool = True
+        self._acceleration: float = _DEFAULT_ACCELERATION
         self._step_px: int = _DEFAULT_MOVE_STEP_PX
         self._scroll_lines: int = _DEFAULT_SCROLL_LINES
         self._subscribers: list[Callable[[CursorEvent], None]] = []
+
+    @property
+    def dpi_scale(self) -> float:
+        return max(1.0, float(self._dpi_provider())) if self._auto_dpi else 1.0
+
+    @property
+    def auto_dpi(self) -> bool:
+        with self._lock:
+            return self._auto_dpi
+
+    @auto_dpi.setter
+    def auto_dpi(self, enabled: bool) -> None:
+        with self._lock:
+            self._auto_dpi = bool(enabled)
+
+    @property
+    def acceleration(self) -> float:
+        with self._lock:
+            return self._acceleration
+
+    @acceleration.setter
+    def acceleration(self, value: float) -> None:
+        with self._lock:
+            self._acceleration = max(0.5, min(4.0, float(value)))
+
+    def accelerated_delta(self, delta: float) -> float:
+        """Apply DPI auto-scaling and responsive acceleration to relative deltas."""
+        scale = self.dpi_scale
+        accel = self.acceleration if abs(delta) >= 60 else 1.0
+        return float(delta) * scale * accel
 
     @property
     def enabled(self) -> bool:
@@ -211,16 +261,22 @@ class SkyBlitzCursor:
         return (cx, cy)
 
     def position(self) -> tuple[float, float]:
-        """Return current tracked cursor ``(x, y)`` (initializing from OS if unset)."""
+        """Return current tracked cursor ``(x, y)``, syncing live OS drift automatically."""
         with self._lock:
+            pos = self._cursor_pos_provider()
             if self._x is None or self._y is None:
-                pos = self._cursor_pos_provider()
                 if pos is not None:
                     self._x, self._y = self._clamp(pos[0], pos[1])
+                    self._last_os_pos = pos
                 else:
                     left, top, width, height = self._bounds_provider()
                     self._x = float(left + width * 0.5)
                     self._y = float(top + height * 0.5)
+            elif pos is not None and self._last_os_pos is not None:
+                if math.hypot(pos[0] - self._last_os_pos[0], pos[1] - self._last_os_pos[1]) > 4.0:
+                    # External OS cursor moved rapidly -> sync our anchor immediately
+                    self._x, self._y = self._clamp(pos[0], pos[1])
+                    self._last_os_pos = pos
             return (self._x, self._y)
 
     def sync_from_os(self) -> tuple[float, float]:
@@ -229,6 +285,7 @@ class SkyBlitzCursor:
             pos = self._cursor_pos_provider()
             if pos is not None:
                 self._x, self._y = self._clamp(pos[0], pos[1])
+                self._last_os_pos = pos
             return self.position()
 
     def _post(self, event: OSEvent) -> None:
@@ -240,7 +297,7 @@ class SkyBlitzCursor:
         y: float,
         *,
         smooth: bool = False,
-        duration_ms: int = 110,
+        duration_ms: int = 42,
         label: str = "",
     ) -> CursorResult:
         t0 = time.perf_counter()
@@ -250,12 +307,12 @@ class SkyBlitzCursor:
             try:
                 if smooth:
                     dist = math.hypot(tx - cur_x, ty - cur_y)
-                    steps = min(14, max(2, int(dist / 35.0)))
+                    steps = min(10, max(2, int(dist / (55.0 * self.dpi_scale))))
                     if steps > 1 and dist > 2.0:
-                        step_ms = max(4, int(duration_ms / steps))
+                        step_ms = max(2, int(duration_ms / steps))
                         for i in range(1, steps):
                             u = i / float(steps)
-                            # Smoothstep easing for natural pointer glide
+                            # Smoothstep easing for rapid, zero-lag pointer glide
                             eased = u * u * (3.0 - 2.0 * u)
                             ix = cur_x + (tx - cur_x) * eased
                             iy = cur_y + (ty - cur_y) * eased
@@ -263,6 +320,7 @@ class SkyBlitzCursor:
                             self._post(OSEvent(kind="sleep", ms=step_ms))
                 self._post(OSEvent(kind="mouse_move", x=tx, y=ty))
                 self._x, self._y = tx, ty
+                self._last_os_pos = self._cursor_pos_provider() or (tx, ty)
                 tag = label or f"Move ({int(round(tx))}, {int(round(ty))})"
                 elapsed = (time.perf_counter() - t0) * 1000.0
                 res = CursorResult(
@@ -292,10 +350,20 @@ class SkyBlitzCursor:
         self._emit(ev)
         return res
 
-    def move_by(self, dx: float, dy: float, *, smooth: bool = False, label: str = "") -> CursorResult:
+    def move_by(
+        self,
+        dx: float,
+        dy: float,
+        *,
+        smooth: bool = False,
+        accelerate: bool = False,
+        label: str = "",
+    ) -> CursorResult:
         with self._lock:
             cx, cy = self.position()
-            return self.move_to(cx + dx, cy + dy, smooth=smooth, label=label)
+            eff_dx = self.accelerated_delta(dx) if accelerate else float(dx)
+            eff_dy = self.accelerated_delta(dy) if accelerate else float(dy)
+            return self.move_to(cx + eff_dx, cy + eff_dy, smooth=smooth, label=label)
 
     def center(self) -> CursorResult:
         left, top, width, height = self._bounds_provider()

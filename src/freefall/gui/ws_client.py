@@ -164,14 +164,14 @@ class OptionalScreenCapture:
                     t0 = time.monotonic()
                     shot = sct.grab(monitor)
                     img = Image.frombytes("RGB", shot.size, shot.bgra, "raw", "BGRX")
-                    max_edge = 1024
+                    max_edge = 1280
                     w, h = img.size
                     if max(w, h) > max_edge:
                         ratio = max_edge / float(max(w, h))
                         img = img.resize((max(1, int(w * ratio)), max(1, int(h * ratio))), Image.BILINEAR)
                         w, h = img.size
                     buf = io.BytesIO()
-                    img.save(buf, format="JPEG", quality=65, optimize=False)
+                    img.save(buf, format="JPEG", quality=72, optimize=False)
                     self._on_frame(buf.getvalue(), w, h)
                     elapsed = time.monotonic() - t0
                     self._stop.wait(max(0.05, interval - elapsed))
@@ -531,7 +531,7 @@ class FreefallWSClient:
                         "platform": "windows",
                         "confirmations": bool(confirm_risky),
                         "drive_consent": mode == "drive",
-                        "capabilities": ["live", "say.stream", "drive.ask", "activity.log"],
+                        "capabilities": ["live", "say.stream", "drive.ask", "activity.log", "ax.query"],
                     }
                     if owner_token:
                         create_data["owner_nonce"] = nonce
@@ -1053,7 +1053,209 @@ class FreefallWSClient:
                     results.append(self._execute_windows_command(cmd_id, line, mode, now_at))
         return results
 
+    def _collect_ax_snapshot(self, *, windows_only: bool = False, max_elements: int = 160) -> dict[str, Any]:
+        """Collect visible window rects, popup/dialog rects, and small UI controls in frame pixels."""
+        disp = _primary_display_info()
+        dw = max(1, int(disp.get("width_pt") or 1920))
+        dh = max(1, int(disp.get("height_pt") or 1080))
+        ox, oy = disp.get("origin") or (0, 0)
+        sw, sh = self._last_frame_size or (dw, dh)
+        sx = sw / float(dw)
+        sy = sh / float(dh)
+
+        def to_frame(gx: float, gy: float, gw: float, gh: float) -> list[int]:
+            fx = int(round((gx - ox) * sx))
+            fy = int(round((gy - oy) * sy))
+            fw = max(1, int(round(gw * sx)))
+            fh = max(1, int(round(gh * sy)))
+            return [fx, fy, fw, fh]
+
+        windows: list[list[int]] = []
+        elements: list[dict[str, Any]] = []
+        if sys.platform != "win32":
+            return {"windows": windows, "elements": elements, "frame": [sw, sh]}
+
+        try:
+            import ctypes
+            from ctypes import wintypes
+
+            user32 = ctypes.windll.user32
+            own = set(self._own_hwnds_fn()) if self._own_hwnds_fn else set()
+            fg = self._foreground_hwnd()
+            target_hwnd = (fg if fg and fg not in own else None) or (
+                self._target_hwnd_fn() if self._target_hwnd_fn else None
+            )
+
+            popup_hwnds: list[int] = []
+            WNDENUMPROC = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+            WS_POPUP = 0x80000000
+
+            def _enum_top(hwnd: int, _lp: int) -> bool:
+                hid = int(hwnd)
+                if hid in own or not user32.IsWindowVisible(hid):
+                    return True
+                rect = wintypes.RECT()
+                if not user32.GetWindowRect(hid, ctypes.byref(rect)):
+                    return True
+                gw = rect.right - rect.left
+                gh = rect.bottom - rect.top
+                if gw < 8 or gh < 8:
+                    return True
+                cls_buf = ctypes.create_unicode_buffer(64)
+                user32.GetClassNameW(hid, cls_buf, 64)
+                cls = cls_buf.value
+                style = user32.GetWindowLongW(hid, -16) & 0xFFFFFFFF
+                is_popup = bool(style & WS_POPUP) or cls in ("#32768", "#32770", "MozillaDropShadowWindowClass")
+                if hid == target_hwnd or is_popup:
+                    windows.append(to_frame(rect.left, rect.top, gw, gh))
+                    if is_popup and hid != target_hwnd:
+                        popup_hwnds.append(hid)
+                return True
+
+            user32.EnumWindows(WNDENUMPROC(_enum_top), 0)
+            if windows_only:
+                return {"windows": windows, "elements": elements, "frame": [sw, sh]}
+
+            seen_boxes: set[tuple[int, int, int, int, str]] = set()
+            scan_roots: list[tuple[int, bool]] = [(h, True) for h in popup_hwnds[:4]]
+            if target_hwnd:
+                scan_roots.append((target_hwnd, False))
+
+            # Try UIA first (captures modern browser links, tiny icons, menu items, dialogs)
+            try:
+                import comtypes
+                import comtypes.client
+
+                try:
+                    comtypes.CoInitialize()
+                except Exception:
+                    pass
+                mod = comtypes.client.GetModule("UIAutomationCore.dll")
+                uia = comtypes.client.CreateObject(mod.CUIAutomation, interface=mod.IUIAutomation)
+                walker = uia.ControlViewWalker
+                role_map = {
+                    50000: "button",
+                    50002: "checkbox",
+                    50003: "combobox",
+                    50004: "edit",
+                    50005: "link",
+                    50006: "image",
+                    50007: "listitem",
+                    50009: "menu",
+                    50011: "menuitem",
+                    50013: "radio",
+                    50014: "scrollbar",
+                    50015: "slider",
+                    50018: "tab",
+                    50019: "tab",
+                    50020: "text",
+                    50024: "treeitem",
+                    50031: "button",
+                }
+                for root_hwnd, is_layer in scan_roots:
+                    if len(elements) >= max_elements:
+                        break
+                    root_el = uia.ElementFromHandle(root_hwnd)
+                    if not root_el:
+                        continue
+                    queue_els: list[tuple[Any, int]] = [(root_el, 0)]
+                    visited = 0
+                    while queue_els and len(elements) < max_elements and visited < 500:
+                        cur_el, depth = queue_els.pop(0)
+                        visited += 1
+                        try:
+                            ctype = int(cur_el.CurrentControlType)
+                        except Exception:
+                            ctype = 0
+                        role = role_map.get(ctype)
+                        if role is not None and depth > 0:
+                            try:
+                                r = cur_el.CurrentBoundingRectangle
+                                gw = float(r.right - r.left)
+                                gh = float(r.bottom - r.top)
+                                if gw >= 4 and gh >= 4:
+                                    title = str(cur_el.CurrentName or "").strip()
+                                    if title or role in ("edit", "button", "link", "checkbox", "tab", "menuitem"):
+                                        fx, fy, fw, fh = to_frame(float(r.left), float(r.top), gw, gh)
+                                        key = (fx, fy, fw, fh, role)
+                                        if key not in seen_boxes:
+                                            seen_boxes.add(key)
+                                            item: dict[str, Any] = {
+                                                "role": role,
+                                                "title": title[:80],
+                                                "x": fx,
+                                                "y": fy,
+                                                "w": fw,
+                                                "h": fh,
+                                            }
+                                            if is_layer:
+                                                item["layer"] = True
+                                            elements.append(item)
+                            except Exception:
+                                pass
+                        if depth < 7:
+                            try:
+                                child = walker.GetFirstChildElement(cur_el)
+                                siblings = 0
+                                while child and siblings < 60:
+                                    queue_els.append((child, depth + 1))
+                                    child = walker.GetNextSiblingElement(child)
+                                    siblings += 1
+                            except Exception:
+                                pass
+            except Exception:
+                pass
+
+            # Win32 EnumChildWindows fallback for classic dialogs and small controls
+            if len(elements) < 12:
+                for root_hwnd, is_layer in scan_roots:
+                    def _enum_child(ch: int, _lp: int) -> bool:
+                        if len(elements) >= max_elements:
+                            return False
+                        cid = int(ch)
+                        if not user32.IsWindowVisible(cid):
+                            return True
+                        r = wintypes.RECT()
+                        if not user32.GetWindowRect(cid, ctypes.byref(r)):
+                            return True
+                        gw = float(r.right - r.left)
+                        gh = float(r.bottom - r.top)
+                        if gw < 4 or gh < 4:
+                            return True
+                        tlen = user32.GetWindowTextLengthW(cid)
+                        title = ""
+                        if tlen > 0:
+                            tbuf = ctypes.create_unicode_buffer(min(128, tlen + 1))
+                            user32.GetWindowTextW(cid, tbuf, len(tbuf))
+                            title = tbuf.value.strip()
+                        cbuf = ctypes.create_unicode_buffer(64)
+                        user32.GetClassNameW(cid, cbuf, 64)
+                        cls_low = cbuf.value.lower()
+                        role = "button" if "button" in cls_low else ("edit" if "edit" in cls_low else ("link" if "link" in cls_low else "text"))
+                        fx, fy, fw, fh = to_frame(float(r.left), float(r.top), gw, gh)
+                        key = (fx, fy, fw, fh, role)
+                        if key not in seen_boxes and (title or role in ("button", "edit")):
+                            seen_boxes.add(key)
+                            entry: dict[str, Any] = {"role": role, "title": title[:80], "x": fx, "y": fy, "w": fw, "h": fh}
+                            if is_layer:
+                                entry["layer"] = True
+                            elements.append(entry)
+                        return True
+
+                    user32.EnumChildWindows(root_hwnd, WNDENUMPROC(_enum_child), 0)
+        except Exception:
+            pass
+
+        return {"windows": windows, "elements": elements, "frame": [sw, sh]}
+
     async def _handle_brain_event(self, etype: str, data: dict[str, Any]) -> None:
+        if etype == "ax.query":
+            qid = data.get("query_id")
+            if qid:
+                win_only = bool(data.get("windows_only", False))
+                snap = await asyncio.to_thread(self._collect_ax_snapshot, windows_only=win_only)
+                self._send_envelope("ax.result", {"query_id": qid, **snap})
+            return
         if etype == "task.updated":
             state = data.get("state")
             tid = data.get("task_id")

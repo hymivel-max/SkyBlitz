@@ -597,8 +597,8 @@ def doctor_fixes(
     its key is saved. A keyed provider with no key fails every request, so it
     is always a fix, never "All good".
 
-    `app_installed`: Freefall.app is on this Mac. The terminal's permissions
-    are then not fixes (they only matter for `freefall run` in this terminal, and
+    `app_installed`: SkyBlitz.app is on this Mac. The terminal's permissions
+    are then not fixes (they only matter for `skyblitz run` in this terminal, and
     turning them on does nothing for the app); see terminal_permission_fixes.
 
     `mac` is the macOS (major, minor) that picks the Settings page names;
@@ -612,8 +612,8 @@ CLI_TRY = 'skyblitz run --text "open the Downloads folder"'
 
 
 def all_good_line(has_app: bool, terminal_ready: bool) -> str:
-    """What to try when nothing needs fixing. With Freefall.app installed the
-    terminal's grants are notes, not fixes, so `freefall run` is suggested only
+    """What to try when nothing needs fixing. With SkyBlitz.app installed the
+    terminal's grants are notes, not fixes, so `skyblitz run` is suggested only
     when this terminal has them: otherwise it fails here and sends people
     back to granting the terminal."""
     if not has_app:
@@ -870,7 +870,7 @@ def _port_open(host: str, port: int) -> bool:
 def cmd_doctor(args) -> int:
     cfg = _config_from_args(args)
     print(f"skyblitz {__version__} doctor\n")
-    print_report(f"Permissions of {_host_app()}, the app that runs this terminal (only for freefall run here):")
+    print_report(f"Permissions of {_host_app()}, the app that runs this terminal (only for skyblitz run here):")
     perms = _perm_checks()
     for name, status, why in perms:
         print_report(why, first=f"  {name:<17} {status:<14} ", rest=" " * 32)

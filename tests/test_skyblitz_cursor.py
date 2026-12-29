@@ -243,3 +243,37 @@ def test_qt_app_cursor_pad_clicks_and_overlay(monkeypatch: pytest.MonkeyPatch) -
         win.shutdown()
         win.close()
         app.processEvents()
+
+
+def test_cursor_dpi_acceleration_and_drift_sync() -> None:
+    os_pos = [100.0, 100.0]
+    spy = _SpyBackend()
+    cur = SkyBlitzCursor(
+        backend=spy,
+        bounds_provider=lambda: (0, 0, 1920, 1080),
+        cursor_pos_provider=lambda: (os_pos[0], os_pos[1]),
+        dpi_provider=lambda: 1.5,
+    )
+    assert cur.dpi_scale == 1.5
+    assert cur.position() == (100.0, 100.0)
+
+    # Rapid external OS cursor movement (> 4 px) syncs immediately
+    os_pos[0], os_pos[1] = 640.0, 480.0
+    assert cur.position() == (640.0, 480.0)
+
+    # Accelerated relative move applies DPI * acceleration when accelerate=True
+    res = cur.move_by(100.0, 0.0, accelerate=True)
+    assert res.ok
+    assert res.x == 640.0 + (100.0 * 1.5 * 1.35)
+
+
+def test_ws_client_collects_ax_snapshot_and_declares_capability() -> None:
+    import queue
+    from freefall.gui.ws_client import FreefallWSClient
+
+    ws = FreefallWSClient("ws://127.0.0.1:8765/v1/session", queue.Queue())
+    snap = ws._collect_ax_snapshot(windows_only=True)
+    assert "windows" in snap and "elements" in snap and "frame" in snap
+    assert isinstance(snap["windows"], list)
+    assert isinstance(snap["elements"], list)
+    assert len(snap["frame"]) == 2
