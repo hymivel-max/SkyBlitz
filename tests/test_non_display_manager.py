@@ -259,3 +259,31 @@ def test_skill_manager_lifecycle(tmp_path):
     assert len(mgr.list_skills()) == 1
     assert mgr.remove_skill(rec.slug) is True
     assert mgr.list_skills() == []
+
+
+def test_folder_analyzer_and_resource_usage(tmp_path):
+    from freefall.gui.fast_actions import APPS
+    from freefall.gui.folder_analyzer import analyze_folder
+    from freefall.gui.non_display_manager import system_resource_usage
+
+    assert "device manager" in APPS
+    assert "control panel" in APPS
+    assert "services" in APPS
+
+    (tmp_path / "good.py").write_text("x = 1\ny = 2\n", encoding="utf-8")
+    (tmp_path / "bad.py").write_text("def oops(:\n    pass\n", encoding="utf-8")
+    (tmp_path / "script.lua").write_text("print('hi')\n", encoding="utf-8")
+
+    rep = analyze_folder(tmp_path, large_line_threshold=2)
+    assert rep.total_files == 3
+    assert rep.languages["Python"] == 2
+    assert rep.languages["Lua"] == 1
+    assert len(rep.syntax_errors) == 1
+    assert rep.syntax_errors[0][0] == "bad.py"
+    md = rep.to_markdown()
+    assert "Python Syntax Issues" in md
+    assert "bad.py" in md
+
+    ram = system_resource_usage()
+    assert "ram_used_gb" in ram and "ram_total_gb" in ram and "ram_pct" in ram
+    assert ram["ram_total_gb"] >= 0.0

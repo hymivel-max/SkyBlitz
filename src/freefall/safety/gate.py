@@ -887,9 +887,9 @@ _FREEFALL_AGENT = re.compile(
     rf"""(?:\A|(?<=[\s;&|(`'"{_BREAKS}]))
         (?:
             (?:[\w.~:%$-]*[\\/])*(?:python[\d.]*|py)(?:\.exe)?['"]?(?:\s+-[\w.]+)*
-            \s+-m\s+(?:freefall|freefall)(?:\.cli)?
+            \s+-m\s+(?:skyblitz|freefall)(?:\.cli)?
           | (?:(?:uvx|pipx\s+run|uv\s+(?:tool\s+)?run)\s+)?
-            (?:['"][^'"{_BREAKS}]*[\\/]|(?:[\w.~:%$-]*[\\/])*)(?:freefall|freefall)(?:-client)?(?:\.exe)?['"]?
+            (?:['"][^'"{_BREAKS}]*[\\/]|(?:[\w.~:%$-]*[\\/])*)(?:skyblitz|freefall)(?:-client|-cli)?(?:\.exe)?['"]?
         )
         \s+(?:run|serve|connect|mcp)\b""",
     re.I | re.X,

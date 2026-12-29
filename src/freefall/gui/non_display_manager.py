@@ -970,6 +970,7 @@ class NonDisplayManager:
             if op == "minimize":
                 acted += int(bool(user32.ShowWindowAsync(w.hwnd, SW_MINIMIZE)))
             elif op == "maximize":
+                user32.ShowWindowAsync(w.hwnd, SW_RESTORE)
                 acted += int(bool(user32.ShowWindowAsync(w.hwnd, SW_MAXIMIZE)))
             elif op == "restore":
                 acted += int(bool(user32.ShowWindowAsync(w.hwnd, SW_RESTORE)))
@@ -1157,6 +1158,42 @@ _MGR_LOCK = threading.Lock()
 _MGR_SINGLETON: NonDisplayManager | None = None
 
 
+class _MEMORYSTATUSEX(ctypes.Structure):
+    _fields_ = [
+        ("dwLength", wintypes.DWORD),
+        ("dwMemoryLoad", wintypes.DWORD),
+        ("ullTotalPhys", ctypes.c_uint64),
+        ("ullAvailPhys", ctypes.c_uint64),
+        ("ullTotalPageFile", ctypes.c_uint64),
+        ("ullAvailPageFile", ctypes.c_uint64),
+        ("ullTotalVirtual", ctypes.c_uint64),
+        ("ullAvailVirtual", ctypes.c_uint64),
+        ("ullAvailExtendedVirtual", ctypes.c_uint64),
+    ]
+
+
+def system_resource_usage() -> dict[str, float]:
+    """Return lightweight RAM usage stats (GB used, GB total, percent) on Windows."""
+    if sys.platform != "win32":
+        return {"ram_used_gb": 0.0, "ram_total_gb": 0.0, "ram_pct": 0.0}
+    try:
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        ms = _MEMORYSTATUSEX()
+        ms.dwLength = ctypes.sizeof(_MEMORYSTATUSEX)
+        if not kernel32.GlobalMemoryStatusEx(ctypes.byref(ms)):
+            return {"ram_used_gb": 0.0, "ram_total_gb": 0.0, "ram_pct": 0.0}
+        total = float(ms.ullTotalPhys) / (1024.0**3)
+        avail = float(ms.ullAvailPhys) / (1024.0**3)
+        used = max(0.0, total - avail)
+        return {
+            "ram_used_gb": round(used, 1),
+            "ram_total_gb": round(total, 1),
+            "ram_pct": float(ms.dwMemoryLoad),
+        }
+    except Exception:
+        return {"ram_used_gb": 0.0, "ram_total_gb": 0.0, "ram_pct": 0.0}
+
+
 def get_non_display_manager() -> NonDisplayManager:
     global _MGR_SINGLETON
     with _MGR_LOCK:
@@ -1183,5 +1220,6 @@ __all__ = [
     "parse_non_display_command",
     "protected_pids",
     "register_protected_pid",
+    "system_resource_usage",
     "unregister_protected_pid",
 ]

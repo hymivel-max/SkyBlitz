@@ -156,12 +156,12 @@ def test_doctor_prints_the_app_section_and_demotes_terminal_rows(monkeypatch, ca
     )
     # Doctor wraps to the terminal width, and the public CLI name is longer.
     flat = " ".join(out.split())
-    assert "Permissions of Ghostty, the app that runs this terminal (only for freefall run here):" in flat
+    assert "Permissions of Ghostty, the app that runs this terminal (only for skyblitz run here):" in flat
     assert "Freefall.app's own permissions (recorded by the app" in flat
     fixes = flat.split("To fix (")[1]
     assert "Accessibility is off for Freefall" in fixes
     assert "turn on Ghostty" not in fixes
-    assert "Note (only for freefall run in this terminal, Freefall.app does not need it)" in flat
+    assert "Note (only for skyblitz run in this terminal, SkyBlitz.app does not need it)" in flat
 
 
 @pytest.mark.skipif(sys.platform != "darwin", reason="Freefall.app is macOS only")
@@ -170,18 +170,18 @@ def test_app_ready_but_terminal_not_points_to_the_app_not_the_cli_run(monkeypatc
     "All good. Try ... freefall run", which fails in that terminal and sends people back to granting it."""
     out = run_doctor(monkeypatch, capsys, tmp_path, status(), [("Screen Recording", "MISSING", "capture")])
     assert "To fix (" not in out
-    assert "All good. Try a request in Freefall.app" in out
-    assert "freefall run --text" not in out.split("All good.")[1]
+    assert "All good. Try a request in SkyBlitz.app" in out
+    assert "skyblitz run --text" not in out.split("All good.")[1]
 
 
 @pytest.mark.skipif(sys.platform != "darwin", reason="Freefall.app is macOS only")
 def test_app_and_terminal_ready_offer_both(monkeypatch, capsys, tmp_path):
     out = run_doctor(monkeypatch, capsys, tmp_path, status(), [("Screen Recording", "ok", "capture")])
     line = out.split("All good.")[1]
-    assert "Try a request in Freefall.app" in line and "From this terminal: freefall run --text" in line
+    assert "Try a request in SkyBlitz.app" in line and "From this terminal: skyblitz run --text" in line
 
 
 def test_all_good_line():
-    assert cli.all_good_line(False, True).startswith("All good. Try a safe dry run: freefall run")
-    assert "freefall run" not in cli.all_good_line(True, False)
+    assert cli.all_good_line(False, True).startswith("All good. Try a safe dry run: skyblitz run")
+    assert "skyblitz run" not in cli.all_good_line(True, False)
     assert cli.all_good_line(True, True).endswith(cli.CLI_TRY)

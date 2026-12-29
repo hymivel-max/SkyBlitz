@@ -71,11 +71,11 @@ case "${1:-}" in
         ;;
     --cli)
         shift
-        exec "$PY" -m freefall.cli "$@"
+        exec "$PY" -m skyblitz.cli "$@"
         ;;
     --doctor)
         shift
-        exec "$PY" -m freefall.cli doctor "$@"
+        exec "$PY" -m skyblitz.cli doctor "$@"
         ;;
 esac
 
@@ -86,15 +86,15 @@ fi
 
 if [[ -z "${DISPLAY:-}" && -z "${WAYLAND_DISPLAY:-}" ]]; then
     echo "No X11/Wayland display detected; starting SkyBlitz CLI instead of GUI."
-    exec "$PY" -m freefall.cli "$@"
+    exec "$PY" -m skyblitz.cli "$@"
 fi
 
 if "$PY" -c "import importlib.util, sys; sys.exit(0 if importlib.util.find_spec('PySide6') else 1)" 2>/dev/null; then
-    exec "$PY" -m freefall.gui "$@"
+    exec "$PY" -m skyblitz.gui "$@"
 elif "$PY" -c "import importlib.util, sys; sys.exit(0 if importlib.util.find_spec('tkinter') else 1)" 2>/dev/null; then
     echo "PySide6 not found; launching Tkinter fallback GUI (run './SkyBlitz.sh --install' for 60 FPS Qt6 UI)."
-    exec "$PY" -m freefall.gui "$@"
+    exec "$PY" -m skyblitz.gui "$@"
 else
     echo "No GUI toolkit found (PySide6/tkinter); launching SkyBlitz CLI."
-    exec "$PY" -m freefall.cli "$@"
+    exec "$PY" -m skyblitz.cli "$@"
 fi

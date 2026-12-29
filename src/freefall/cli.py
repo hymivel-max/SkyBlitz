@@ -1,4 +1,4 @@
-"""freefall run | doctor | replay | bench | serve | mcp | update"""
+"""skyblitz run | doctor | replay | bench | serve | mcp | update"""
 
 from __future__ import annotations
 
@@ -608,7 +608,7 @@ def doctor_fixes(
     return fixes
 
 
-CLI_TRY = 'freefall run --text "open the Downloads folder"'
+CLI_TRY = 'skyblitz run --text "open the Downloads folder"'
 
 
 def all_good_line(has_app: bool, terminal_ready: bool) -> str:
@@ -667,7 +667,7 @@ def _model_fixes(
     if not usable and sys.platform == "win32":
         fixes.append(
             "No model is reachable. Set $env:OPENROUTER_API_KEY in PowerShell or start Ollama. "
-            "For an offline demo run freefall run --provider fake:demo --text hi"
+            "For an offline demo run skyblitz run --provider fake:demo --text hi"
         )
     elif not usable:
         fixes.append(
@@ -676,7 +676,7 @@ def _model_fixes(
             "use your ChatGPT plan: install the Codex CLI, run codex login, then --provider chatgpt:. "
             "Using the app instead? Paste the key in SkyBlitz.app > Settings > Models; the app hands it "
             "only to the brain it starts, not to this terminal. To try it with no model at all: "
-            "freefall run --provider fake:demo --text hi"
+            "skyblitz run --provider fake:demo --text hi"
         )
     elif not _vendor_has_key(cfg, cfg.provider):
         # The key's vendor, not the spec's: claude:... and openai-responses:...
@@ -931,9 +931,9 @@ def cmd_doctor(args) -> int:
         print_report(line, rest="  ")
     brain_up = _port_open("127.0.0.1", 8765)
     if sys.platform == "win32":
-        how = "start with freefall serve"
+        how = "start with skyblitz serve"
     else:
-        how = "SkyBlitz.app starts one by itself; by hand: freefall serve"
+        how = "SkyBlitz.app starts one by itself; by hand: skyblitz serve"
     print_report("Brain on 127.0.0.1:8765: " + ("running" if brain_up else f"not running ({how})"), rest="  ")
     failed_pings = []
     if args.ping:
@@ -959,9 +959,9 @@ def cmd_doctor(args) -> int:
         up.add("chatgpt")  # the user's ChatGPT plan is a usable model with no key
     fixes = app_fixes + doctor_fixes(perms, keys, up, cfg, _host_app(), selection, app_installed=has_app)
     if has_app:
-        # Not fixes: turning these on helps only `freefall run` in this terminal, never Freefall.app.
+        # Not fixes: turning these on helps only `skyblitz run` in this terminal, never SkyBlitz.app.
         for fix in terminal_permission_fixes(perms, _host_app()):
-            print(f"\nNote (only for freefall run in this terminal, SkyBlitz.app does not need it): {fix}")
+            print(f"\nNote (only for skyblitz run in this terminal, SkyBlitz.app does not need it): {fix}")
     if failed_pings:
         fixes.append(f"Check the ping results above for {', '.join(failed_pings)}. Verify the model name and access.")
     if dict(local).get("ollama", "").endswith(OLLAMA_MODEL_NOT_LISTED):
@@ -1366,7 +1366,7 @@ async def _voice_start(args, cfg: Config, decider, brain, out):
         vendor = split_spec(stt.name)[0]
         raise SystemExit(
             f"No key for speech to text {stt.name}, so nothing was recorded. Set "
-            f"{KEY_ENV_FOR.get(vendor, 'an API key for ' + vendor)}, pick another --stt, or run freefall doctor."
+            f"{KEY_ENV_FOR.get(vendor, 'an API key for ' + vendor)}, pick another --stt, or run skyblitz doctor."
         )
     first: asyncio.Future = asyncio.get_running_loop().create_future()
 
@@ -1658,7 +1658,7 @@ def cmd_models(args) -> int:
         caps = ",".join(c for c, on in (("images", m.vision), ("tools", m.tools)) if on) or "-"
         print(f"  {cat.vendor}:{m.id:<48} {caps:<13}{mark}")
     if not args.vision or not args.tools:
-        print(f"SkyBlitz needs both: freefall models --provider {cat.vendor} --vision --tools")
+        print(f"SkyBlitz needs both: skyblitz models --provider {cat.vendor} --vision --tools")
     return 0
 
 
@@ -1834,7 +1834,7 @@ def build_parser() -> argparse.ArgumentParser:
     notes.add_argument("--json", action="store_true", help="one JSON object (SkyBlitz.app reads it)")
     nsub = notes.add_subparsers(dest="notes_cmd")
     nsub.add_parser("list", help="show every app's notes (the default)")
-    na = nsub.add_parser("add", help='add a note for an app: freefall notes add Mail "Sign emails with Best, Sam"')
+    na = nsub.add_parser("add", help='add a note for an app: skyblitz notes add Mail "Sign emails with Best, Sam"')
     na.add_argument("app")
     na.add_argument("text")
     nr = nsub.add_parser("remove", help="forget every note for an app")
@@ -1887,7 +1887,7 @@ def cmd_notes(args) -> int:
                 if shown := shown_name_hint(app, _running_apps()):
                     print(
                         f'note: macOS shows this app as "{shown}" here, and notes are matched by that name, '
-                        f'so these will not be used. Add them under it: freefall notes add "{shown}" "..."',
+                        f'so these will not be used. Add them under it: skyblitz notes add "{shown}" "..."',
                         file=sys.stderr,
                     )
             case "remove":
@@ -1902,7 +1902,7 @@ def cmd_notes(args) -> int:
             case _:
                 notes = store.all()
                 if not notes:
-                    print('no app notes yet: freefall notes add <App> "<note>"')
+                    print('no app notes yet: skyblitz notes add <App> "<note>"')
                 for app, lines in notes.items():
                     print(f"{app}:")
                     for line in lines:

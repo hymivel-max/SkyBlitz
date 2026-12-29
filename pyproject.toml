@@ -100,9 +100,10 @@ dev = ["pytest==9.2.0", "iniconfig==2.3.1", "packaging==26.4", "pluggy==1.7.0", 
        "coverage==7.18.0"]
 
 [project.scripts]
-skyblitz = "freefall.gui:main"
-skyblitz-cli = "freefall.cli:main"
-freefall = "freefall.cli:main"
+skyblitz = "skyblitz.cli:entry"
+skyblitz-cli = "skyblitz.cli:main"
+skyblitz-gui = "skyblitz.gui:main"
+freefall = "skyblitz.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

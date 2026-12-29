@@ -187,7 +187,7 @@ class BrainProcess:
         base_cmd = (
             [sys.executable, "--brain-serve"]
             if getattr(sys, "frozen", False)
-            else [sys.executable, "-m", "freefall.cli"]
+            else [sys.executable, "-m", "skyblitz.cli"]
         )
         cmd = [
             *base_cmd,

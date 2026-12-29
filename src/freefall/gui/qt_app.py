@@ -26,7 +26,14 @@ from dataclasses import dataclass
 from typing import Any, Callable
 from urllib.parse import urlsplit
 
-from .non_display_manager import BackgroundSnapshot, NonDisplayResult, get_non_display_manager
+from .folder_analyzer import analyze_folder
+from .non_display_manager import (
+    BackgroundSnapshot,
+    NonDisplayResult,
+    get_non_display_manager,
+    system_resource_usage,
+)
+from .skill_loader import get_skill_manager
 from .skyblitz_cursor import CursorEvent, get_cursor
 
 from PySide6.QtCore import (
@@ -50,6 +57,7 @@ from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
     QDialog,
+    QFileDialog,
     QFrame,
     QGraphicsDropShadowEffect,
     QGridLayout,
@@ -1292,7 +1300,7 @@ class QtFreefallApp(QMainWindow):
         pc_lay.addLayout(action_row)
         outer.addWidget(prompt_card)
 
-        # 4. Rearranged Control Deck (clean 2-row layout: Modes on top, Quick Toggles below)
+        # 4. Simplified Control Deck (essentials visible, secondary options tucked under More ▾)
         deck = QFrame()
         deck.setObjectName("ControlDeck")
         deck_lay = QVBoxLayout(deck)
@@ -1301,9 +1309,6 @@ class QtFreefallApp(QMainWindow):
 
         mode_top = QHBoxLayout()
         mode_top.setSpacing(8)
-        mode_caption = QLabel("MODE")
-        mode_caption.setStyleSheet(f"color: {Palette.INK3}; font-size: 10px; font-weight: 700; letter-spacing: 1px;")
-        mode_top.addWidget(mode_caption)
 
         seg_group = QFrame()
         seg_group.setObjectName("ModeSegGroup")
@@ -1324,26 +1329,32 @@ class QtFreefallApp(QMainWindow):
         mode_top.addWidget(seg_group)
         mode_top.addStretch(1)
 
-        silent_badge = QLabel("🤫 Silent End Task Ready")
-        silent_badge.setStyleSheet(
-            f"background: {Palette.SURFACE_ELEV}; color: {Palette.INK2}; "
-            f"border: 1px solid {Palette.BORDER}; border-radius: 8px; padding: 3px 9px; font-size: 10px; font-weight: 600;"
-        )
-        mode_top.addWidget(silent_badge)
-        deck_lay.addLayout(mode_top)
-
-        mode_row = QHBoxLayout()
-        mode_row.setSpacing(7)
-        toggles_caption = QLabel("QUICK")
-        toggles_caption.setStyleSheet(f"color: {Palette.INK3}; font-size: 10px; font-weight: 700; letter-spacing: 1px;")
-        mode_row.addWidget(toggles_caption)
-
         self._turbo_btn = QPushButton("⚡ Turbo: OFF")
         self._turbo_btn.setObjectName("TurboBtn")
         self._turbo_btn.setProperty("active", False)
         self._turbo_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self._turbo_btn.clicked.connect(self._toggle_turbo)
-        mode_row.addWidget(self._turbo_btn)
+        mode_top.addWidget(self._turbo_btn)
+
+        self._live_btn = QPushButton("● Live: OFF")
+        self._live_btn.setObjectName("LiveBtn")
+        self._live_btn.setProperty("active", False)
+        self._live_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._live_btn.clicked.connect(self._toggle_live)
+        mode_top.addWidget(self._live_btn)
+
+        self._more_btn = QPushButton("More ▾")
+        self._more_btn.setProperty("cursorPadBtn", True)
+        self._more_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._more_btn.clicked.connect(self._toggle_more_drawer)
+        mode_top.addWidget(self._more_btn)
+        deck_lay.addLayout(mode_top)
+
+        self._more_drawer = QWidget()
+        self._more_drawer.setVisible(False)
+        mode_row = QHBoxLayout(self._more_drawer)
+        mode_row.setContentsMargins(2, 4, 2, 0)
+        mode_row.setSpacing(7)
 
         self._voice_btn = QPushButton("🔊 Voice: ON")
         self._voice_btn.setObjectName("VoiceBtn")
@@ -1351,13 +1362,6 @@ class QtFreefallApp(QMainWindow):
         self._voice_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self._voice_btn.clicked.connect(self._toggle_voice)
         mode_row.addWidget(self._voice_btn)
-
-        self._live_btn = QPushButton("● Live: OFF")
-        self._live_btn.setObjectName("LiveBtn")
-        self._live_btn.setProperty("active", False)
-        self._live_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._live_btn.clicked.connect(self._toggle_live)
-        mode_row.addWidget(self._live_btn)
 
         self._cursor_btn = QPushButton("🎯 Cursor: OFF")
         self._cursor_btn.setObjectName("CursorBtn")
@@ -1372,9 +1376,15 @@ class QtFreefallApp(QMainWindow):
         self._non_display_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self._non_display_btn.clicked.connect(self._toggle_non_display)
         mode_row.addWidget(self._non_display_btn)
+
+        self._analyze_btn = QPushButton("📁 Analyze Folder")
+        self._analyze_btn.setProperty("cursorPadBtn", True)
+        self._analyze_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._analyze_btn.clicked.connect(self._prompt_analyze_folder)
+        mode_row.addWidget(self._analyze_btn)
         mode_row.addStretch(1)
 
-        deck_lay.addLayout(mode_row)
+        deck_lay.addWidget(self._more_drawer)
         outer.addWidget(deck)
         self._refresh_mode_bar()
 
@@ -1428,6 +1438,7 @@ class QtFreefallApp(QMainWindow):
         self._build_feed_tab()
         self._build_history_tab()
         self._build_bg_manager_tab()
+        self._build_skills_tab()
 
     def _build_now_tab(self) -> None:
         tab = QWidget()
@@ -2444,8 +2455,14 @@ class QtFreefallApp(QMainWindow):
             return
 
         self._bg_summary_lbl.setText(
-            f"Processes: {snap.total_processes} · Apps: {snap.total_apps} · Windows: {snap.total_windows} · Protected: {snap.protected_count} 🔒"
+            f"Procs: {snap.total_processes} · Apps: {snap.total_apps} · Win: {snap.total_windows} · Protected: {snap.protected_count} 🔒"
         )
+        ram = system_resource_usage()
+        if ram.get("ram_total_gb", 0.0) > 0:
+            self._bg_summary_lbl.setText(
+                self._bg_summary_lbl.text()
+                + f" · RAM: {ram['ram_used_gb']:.1f}/{ram['ram_total_gb']:.1f} GB ({ram['ram_pct']:.0f}%)"
+            )
         query = self._bg_app_input.text().strip().casefold() if hasattr(self, "_bg_app_input") else ""
         apps = [
             a
@@ -2520,6 +2537,129 @@ class QtFreefallApp(QMainWindow):
             self._bg_layout.addWidget(row)
         self._bg_layout.addStretch(1)
 
+
+    def _toggle_more_drawer(self) -> None:
+        if not hasattr(self, "_more_drawer"):
+            return
+        vis = not self._more_drawer.isVisible()
+        self._more_drawer.setVisible(vis)
+        if hasattr(self, "_more_btn"):
+            self._more_btn.setText("Less ▴" if vis else "More ▾")
+
+    def _prompt_analyze_folder(self) -> None:
+        folder = QFileDialog.getExistingDirectory(self, "Select Folder to Analyze")
+        if not folder:
+            return
+        self._append_step(f"📁 Analyzing folder: {folder}")
+
+        def _work() -> None:
+            try:
+                rep = analyze_folder(folder)
+                md = rep.to_markdown()
+                self._events.put(GuiEvent("folder.analyzed", {"ok": True, "markdown": md, "path": folder}))
+            except Exception as exc:
+                self._events.put(GuiEvent("folder.analyzed", {"ok": False, "error": str(exc), "path": folder}))
+
+        self._task_pool.submit(_work)
+
+    def _build_skills_tab(self) -> None:
+        self._skill_mgr = get_skill_manager()
+        tab = QWidget()
+        lay = QVBoxLayout(tab)
+        lay.setContentsMargins(14, 12, 14, 12)
+        lay.setSpacing(8)
+
+        hdr = QHBoxLayout()
+        self._skills_summary_lbl = QLabel("Custom Skills (skill.md)")
+        self._skills_summary_lbl.setStyleSheet(f"color: {Palette.SKY}; font-size: 12px; font-weight: 700;")
+        hdr.addWidget(self._skills_summary_lbl, 1)
+
+        import_btn = QPushButton("+ Import skill.md")
+        import_btn.setProperty("cursorPadBtn", True)
+        import_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        import_btn.clicked.connect(self._import_skill_file)
+        hdr.addWidget(import_btn)
+        lay.addLayout(hdr)
+
+        self._skills_scroll = QScrollArea()
+        self._skills_scroll.setWidgetResizable(True)
+        self._skills_container = QWidget()
+        self._skills_layout = QVBoxLayout(self._skills_container)
+        self._skills_layout.setContentsMargins(0, 0, 0, 0)
+        self._skills_layout.setSpacing(6)
+        self._skills_scroll.setWidget(self._skills_container)
+        lay.addWidget(self._skills_scroll, 1)
+
+        self._render_skills()
+        self._tabs.addTab(tab, "🧩 Skills")
+
+    def _import_skill_file(self) -> None:
+        path, _ = QFileDialog.getOpenFileName(
+            self,
+            "Import Custom Skill File",
+            "",
+            "Markdown Skills (*.md);;All Files (*.*)",
+        )
+        if not path:
+            return
+        try:
+            rec = self._skill_mgr.import_skill(path, enabled=True)
+            self._append_step(f"🧩 Imported skill: {rec.name}")
+            self._render_skills()
+        except Exception as exc:
+            self._show_error(f"Could not import skill: {exc}")
+
+    def _render_skills(self) -> None:
+        if not hasattr(self, "_skills_layout"):
+            return
+        self._clear_layout(self._skills_layout)
+        skills = self._skill_mgr.list_skills()
+        enabled_count = sum(1 for s in skills if s.enabled)
+        self._skills_summary_lbl.setText(f"Custom Skills: {enabled_count}/{len(skills)} active")
+        if not skills:
+            lbl = QLabel("No skills imported yet. Click '+ Import skill.md' to add custom instructions.")
+            lbl.setStyleSheet(f"color: {Palette.INK3}; font-size: 12px; padding: 14px 8px;")
+            self._skills_layout.addWidget(lbl)
+            self._skills_layout.addStretch(1)
+            return
+
+        for rec in skills:
+            row = QFrame()
+            row.setObjectName("HistoryRowCard")
+            rl = QHBoxLayout(row)
+            rl.setContentsMargins(10, 7, 10, 7)
+            rl.setSpacing(8)
+
+            chk = QCheckBox(rec.name)
+            chk.setChecked(rec.enabled)
+            chk.setStyleSheet(f"color: {Palette.INK}; font-size: 12px; font-weight: 600;")
+            chk.toggled.connect(
+                lambda checked, slug=rec.slug: (
+                    self._skill_mgr.set_enabled(slug, checked),
+                    self._render_skills(),
+                )
+            )
+            rl.addWidget(chk)
+
+            if rec.description:
+                desc = QLabel(rec.description[:70])
+                desc.setStyleSheet(f"color: {Palette.INK3}; font-size: 11px;")
+                rl.addWidget(desc, 1)
+            else:
+                rl.addStretch(1)
+
+            rem_btn = QPushButton("Remove")
+            rem_btn.setProperty("cursorPadBtn", True)
+            rem_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            rem_btn.clicked.connect(
+                lambda _chk=False, slug=rec.slug: (
+                    self._skill_mgr.remove_skill(slug),
+                    self._render_skills(),
+                )
+            )
+            rl.addWidget(rem_btn)
+            self._skills_layout.addWidget(row)
+        self._skills_layout.addStretch(1)
 
     def _toggle_overlay(self) -> None:
         self.settings.overlay_enabled = not self.settings.overlay_enabled
@@ -2674,7 +2814,12 @@ class QtFreefallApp(QMainWindow):
         self._set_state("thinking", "Sending to brain…")
         self._render_task_queue()
 
-        sent = self.ws.send_task(item.text, item.mode)
+        task_payload = item.text
+        if hasattr(self, "_skill_mgr"):
+            skill_ctx = self._skill_mgr.active_instructions(max_chars=4000)
+            if skill_ctx:
+                task_payload = f"[Active Custom Skills]\n{skill_ctx}\n\n[User Task]\n{item.text}"
+        sent = self.ws.send_task(task_payload, item.mode)
         if not sent:
             item.status = "Error"
             item.ended_ts = time.monotonic()
@@ -2994,6 +3139,13 @@ class QtFreefallApp(QMainWindow):
                     self._show_error(res.summary)
         elif k == "bg.event":
             pass
+        elif k == "folder.analyzed":
+            if p.get("ok"):
+                md = str(p.get("markdown") or "")
+                self._show_answer(md)
+                self._append_step(f"📁 Folder analysis ready: {p.get('path')}", kind="instant")
+            else:
+                self._show_error(f"Folder analysis failed: {p.get('error')}")
         elif k == "provider.warmed":
             ms = p.get("ms")
             if isinstance(ms, (int, float)) and self._last_latency_ms is None:

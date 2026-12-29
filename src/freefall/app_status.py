@@ -106,7 +106,7 @@ def report(
         if app is None:
             return ["SkyBlitz.app: not found in /Applications or ~/Applications (CLI only)."], []
         return [f"SkyBlitz.app at {app}: no check recorded yet."], [
-            "Open SkyBlitz.app once so it records its own permissions, then run freefall doctor again. "
+            "Open SkyBlitz.app once so it records its own permissions, then run skyblitz doctor again. "
             "The permissions listed at the top belong to this terminal, not to SkyBlitz.app."
         ]
     where = status.get("app_path") or (str(app) if app else "SkyBlitz.app")
