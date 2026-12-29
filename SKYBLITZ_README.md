@@ -6,7 +6,7 @@
 
 ### **Multi-Language AI Voice, Vision & Desktop Automation Agent**
 
-*Created & Directed by **Adwaith (Adwaid)** & **Pacha International** · Kollam, Kerala, India*  
+*Created & Directed by **Adwaith ** & **Pacha International** · Kollam, Kerala, India*  
 *An **Antigravity** Human–AI Project built with **Antigravity**, **Claude**, and **Gemini***
 
 <p>
